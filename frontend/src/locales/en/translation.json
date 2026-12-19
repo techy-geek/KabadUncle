@@ -1,0 +1,18 @@
+{
+  "brand": "Scrapwale Bhaiya",
+  "tagline": "Transparent doorstep scrap collection in Guwahati & Patna",
+  "nav": {
+    "home": "Home",
+    "rateCard": "Rate Card",
+    "bookPickup": "Book Pickup",
+    "dashboard": "Dashboard",
+    "partnerPortal": "Partner Portal",
+    "admin": "Admin",
+    "login": "Login"
+  },
+  "cta": {
+    "schedule": "Schedule Pickup",
+    "viewRates": "View Rate Card"
+  }
+}
+

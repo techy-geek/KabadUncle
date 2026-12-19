@@ -1,0 +1,180 @@
+import { Booking } from '../models/Booking.js';
+import { RateCard } from '../models/RateCard.js';
+import { Zone } from '../models/Zone.js';
+import { ApiError } from '../utils/ApiError.js';
+import { ApiResponse } from '../utils/ApiResponse.js';
+import { asyncHandler } from '../utils/asyncHandler.js';
+import { generateBookingCode } from '../utils/bookingCode.js';
+import { buildDigitalReceipt } from '../services/receipt.service.js';
+import { uploadImageBuffer } from '../services/storage.service.js';
+
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+export const createBooking = asyncHandler(async (req, res) => {
+  const {
+    customerName,
+    customerPhone,
+    address,
+    landmark,
+    pincode,
+    zoneId,
+    slotDate,
+    slotWindow,
+    estimatedItems = [],
+  } = req.body;
+
+  const activeCount = await Booking.countDocuments({
+    customerId: req.user._id,
+    status: { $in: ['Pending Verification', 'Confirmed', 'Assigned', 'Picked Up'] },
+  });
+  if (activeCount >= 3) {
+    throw new ApiError(429, 'Maximum 3 active bookings allowed per user');
+  }
+
+  const zone = await Zone.findById(zoneId);
+  if (!zone) throw new ApiError(404, 'Selected zone not found');
+  if (zone.isPaused) throw new ApiError(400, 'Selected zone is temporarily paused');
+  if (!zone.pincodes.includes(pincode)) {
+    throw new ApiError(400, 'Selected pincode is not serviceable in this zone');
+  }
+
+  const parsedDate = new Date(slotDate);
+  const dayName = WEEKDAYS[parsedDate.getUTCDay()];
+  if (!zone.activeDays.includes(dayName)) {
+    throw new ApiError(400, `Pickups in ${zone.zoneName} are only available on: ${zone.activeDays.join(', ')}`);
+  }
+
+  const slotConfig = zone.timeSlots.find((s) => s.window === slotWindow);
+  if (!slotConfig) throw new ApiError(400, 'Invalid time slot for this zone');
+
+  const startOfDay = new Date(parsedDate);
+  startOfDay.setUTCHours(0, 0, 0, 0);
+  const endOfDay = new Date(parsedDate);
+  endOfDay.setUTCHours(23, 59, 59, 999);
+
+  const slotBookings = await Booking.countDocuments({
+    zoneId: zone._id,
+    slotDate: { $gte: startOfDay, $lte: endOfDay },
+    slotWindow,
+    status: { $nin: ['Cancelled'] },
+  });
+  if (slotBookings >= slotConfig.maxCapacity) {
+    throw new ApiError(409, 'Selected time slot is full. Please choose another slot.');
+  }
+
+  const rateIds = estimatedItems.map((i) => i.rateCardId);
+  const rateDocs = await RateCard.find({ _id: { $in: rateIds }, isAvailable: true });
+  const rateMap = new Map(rateDocs.map((r) => [r._id.toString(), r]));
+
+  const lockedRates = [];
+  const normalizedEstimatedItems = estimatedItems.map((item) => {
+    const rate = rateMap.get(String(item.rateCardId));
+    if (!rate) throw new ApiError(400, `Rate item ${item.rateCardId} is unavailable`);
+
+    lockedRates.push({
+      rateCardId: rate._id,
+      fixedPrice: rate.fixedPrice,
+      unit: rate.unit,
+      condition: rate.condition,
+    });
+
+    return {
+      rateCardId: rate._id,
+      itemName: rate.itemName.en,
+      category: rate.category,
+      unit: rate.unit,
+      condition: rate.condition,
+      lockedPrice: rate.fixedPrice,
+      quantity: Number(item.quantity || 0),
+      lineTotal: Number((rate.fixedPrice * Number(item.quantity || 0)).toFixed(2)),
+    };
+  });
+
+  const appliancePhotos = [];
+  if (Array.isArray(req.files) && req.files.length > 0) {
+    for (const file of req.files.slice(0, 6)) {
+      const url = await uploadImageBuffer(file.buffer, 'kabaduncle/appliances');
+      appliancePhotos.push(url);
+    }
+  }
+
+  const booking = await Booking.create({
+    bookingCode: generateBookingCode(),
+    customerId: req.user._id,
+    zoneId: zone._id,
+    customerName,
+    customerPhone,
+    address,
+    landmark,
+    pincode,
+    slotDate: parsedDate,
+    slotWindow,
+    estimatedItems: normalizedEstimatedItems,
+    appliancePhotos,
+    lockedRates,
+    status: 'Pending Verification',
+  });
+
+  res.status(201).json(new ApiResponse(201, booking, 'Pickup booking created'));
+});
+
+export const getMyBookings = asyncHandler(async (req, res) => {
+  const bookings = await Booking.find({ customerId: req.user._id })
+    .populate('zoneId', 'city zoneName minOrderValue doorstepFee')
+    .sort({ createdAt: -1 });
+
+  res.status(200).json(new ApiResponse(200, bookings, 'Customer bookings fetched'));
+});
+
+export const rescheduleOrCancelBooking = asyncHandler(async (req, res) => {
+  const { bookingId } = req.params;
+  const { action, newSlotDate, newSlotWindow } = req.body;
+
+  const booking = await Booking.findOne({ _id: bookingId, customerId: req.user._id }).populate('zoneId');
+  if (!booking) throw new ApiError(404, 'Booking not found');
+
+  if (['Picked Up', 'Completed', 'Cancelled'].includes(booking.status)) {
+    throw new ApiError(400, `Cannot modify booking in ${booking.status} state`);
+  }
+
+  const slotConfig = booking.zoneId?.timeSlots?.find((s) => s.window === booking.slotWindow);
+  const startHour = slotConfig?.startHour ?? 10;
+  const slotStart = new Date(booking.slotDate);
+  slotStart.setUTCHours(startHour, 0, 0, 0);
+
+  const twoHoursBefore = new Date(slotStart.getTime() - 2 * 60 * 60 * 1000);
+  if (Date.now() > twoHoursBefore.getTime()) {
+    throw new ApiError(400, 'Reschedule or cancellation is only allowed up to 2 hours before slot start');
+  }
+
+  if (action === 'cancel') {
+    booking.status = 'Cancelled';
+  } else if (action === 'reschedule') {
+    if (!newSlotDate || !newSlotWindow) {
+      throw new ApiError(400, 'newSlotDate and newSlotWindow are required to reschedule');
+    }
+    booking.slotDate = new Date(newSlotDate);
+    booking.slotWindow = newSlotWindow;
+    booking.status = 'Pending Verification';
+  } else {
+    throw new ApiError(400, 'Invalid action. Use cancel or reschedule.');
+  }
+
+  await booking.save();
+  res.status(200).json(new ApiResponse(200, booking, `Booking ${action}led successfully`));
+});
+
+export const getDigitalReceipt = asyncHandler(async (req, res) => {
+  const booking = await Booking.findById(req.params.bookingId);
+  if (!booking) throw new ApiError(404, 'Booking not found');
+
+  const isOwner = booking.customerId.toString() === req.user._id.toString();
+  if (!isOwner && req.user.role !== 'admin') {
+    throw new ApiError(403, 'Not authorized to view this receipt');
+  }
+  if (booking.status !== 'Completed') {
+    throw new ApiError(400, 'Digital receipt is available only after Admin verification and completion');
+  }
+
+  res.status(200).json(new ApiResponse(200, buildDigitalReceipt(booking), 'Digital receipt fetched'));
+});

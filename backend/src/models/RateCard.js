@@ -38,5 +38,13 @@ const rateCardSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+rateCardSchema.index({
+  city: 1,
+  'itemName.en': 1,
+  condition: 1
+},
+  {
+    unique: true
+  });
 export const RateCard = mongoose.model('RateCard', rateCardSchema);
 

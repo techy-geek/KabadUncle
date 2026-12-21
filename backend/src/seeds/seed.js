@@ -101,6 +101,39 @@ const sampleRates = [
     condition: 'standard',
     fixedPrice: 30,
   },
+    {
+    city: 'Guwahati',
+    category: 'Appliances/E-Waste',
+    itemName: { en: 'CRT Monitor (Out of Service Test)', as: 'চিআৰটি মনিটৰ', hi: 'सीआरटी मॉनिटर', bn: 'সিআরটি মনিটর', bho: 'सीआरटी मॉनिटर' },
+    unit: 'piece',
+    condition: 'non-working',
+    fixedPrice: 200,
+    isAvailable: false,
+  },
+  {
+    city: 'Patna',
+    category: 'Plastic',
+    itemName: { en: 'Hard Plastic', as: 'কঠিন প্লাষ্টিক', hi: 'कठोर प्लास्टिक', bn: 'শক্ত প্লাস্টিক', bho: 'कड़ा प्लास्टिक' },
+    unit: 'kg',
+    condition: 'standard',
+    fixedPrice: 13,
+  },
+  {
+    city: 'Patna',
+    category: 'Appliances/E-Waste',
+    itemName: { en: 'Washing Machine', as: 'ৱাশ্বিং মেচিন', hi: 'वॉशिंग मशीन', bn: 'ওয়াশিং মেশিন', bho: 'वाशिंग मशीन' },
+    unit: 'piece',
+    condition: 'working',
+    fixedPrice: 1800,
+  },
+  {
+    city: 'Patna',
+    category: 'Appliances/E-Waste',
+    itemName: { en: 'Washing Machine', as: 'ৱাশ্বিং মেচিন', hi: 'वॉशिंग मशीन', bn: 'ওয়াশিং মেশিন', bho: 'वाशिंग मशीन' },
+    unit: 'piece',
+    condition: 'non-working',
+    fixedPrice: 900,
+  },
 ];
 
 async function seed() {
@@ -108,9 +141,17 @@ async function seed() {
   for (const zone of pilotZones) {
     await Zone.findOneAndUpdate({ slug: zone.slug }, zone, { upsert: true, new: true });
   }
-  const existingRates = await RateCard.countDocuments();
-  if (existingRates === 0) {
-    await RateCard.insertMany(sampleRates);
+  for(const rate of sampleRates){
+    await RateCard.findOneAndUpdate({
+      city: rate.city,
+      'itemName.en' : rate.itemName.en,
+      condition: rate.condition
+    },
+    {
+      $set: {isAvailable: true, ...rate}
+    },
+    {upsert: true,new:true}
+  );
   }
   console.log('Seed completed for Guwahati & Patna pilot zones.');
   process.exit(0);

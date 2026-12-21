@@ -5,6 +5,8 @@ import ProtectedRoute from './components/common/ProtectedRoute';
 import Login from './pages/Login';
 import Home from './pages/Home';
 import RateCard from './pages/RateCard';
+import BookPickup from './pages/BookPickup';
+import Dashboard from './pages/Dashboard';
 
 const Placeholder = ({ title, subtitle }) => (
   <div className="bg-surface border border-border-subtle rounded-card p-6 sm:p-8 shadow-xs">
@@ -27,22 +29,22 @@ export default function App() {
             <Route path="/login" element={<Login />} />
 
             {/* Customer Portal */}
-            <Route
-              path="/book"
-              element={
-                <ProtectedRoute allowedRoles={['customer', 'admin']}>
-                  <Placeholder title="Schedule a Pickup" subtitle="Customer booking portal shell." />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/dashboard"
-              element={
-                <ProtectedRoute allowedRoles={['customer', 'admin']}>
-                  <Placeholder title="Customer Dashboard" subtitle="Past pickups, earnings & eco-impact shell." />
-                </ProtectedRoute>
-              }
-            />
+<Route
+  path="/book"
+  element={
+    <ProtectedRoute allowedRoles={['customer', 'admin']}>
+      <BookPickup />
+    </ProtectedRoute>
+  }
+/>
+<Route
+  path="/dashboard"
+  element={
+    <ProtectedRoute allowedRoles={['customer', 'admin']}>
+      <Dashboard />
+    </ProtectedRoute>
+  }
+/>
 
             {/* Partner Mobile-Web Portal */}
             <Route

@@ -1,3 +1,4 @@
+import { axiosClient } from '../api/axiosClient';
 import { createContext, useContext, useEffect, useState } from 'react';
 import {
   onAuthStateChanged,
@@ -14,17 +15,26 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
+    useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
       if (firebaseUser) {
-        setUser({
-          id: firebaseUser.uid,
-          name: firebaseUser.displayName || 'User',
-          email: firebaseUser.email,
-          phone: firebaseUser.phoneNumber,
-          role: 'customer', // Later: replace with role returned from your friend's Express /api/auth/me endpoint
-        });
+        try {
+          const idToken = await firebaseUser.getIdToken();
+          const res = await axiosClient.post('/auth/firebase-login', {
+            idToken,
+            name: firebaseUser.displayName || 'Scrapwale User',
+          });
+          const { user: dbUser, accessToken, refreshToken } = res.data.data;
+          localStorage.setItem('accessToken', accessToken);
+          localStorage.setItem('refreshToken', refreshToken);
+          setUser({ ...dbUser, id: dbUser._id });
+        } catch (err) {
+          console.error('Backend login sync failed:', err);
+          setUser(null);
+        }
       } else {
+        localStorage.removeItem('accessToken');
+        localStorage.removeItem('refreshToken');
         setUser(null);
       }
       setLoading(false);
@@ -60,8 +70,10 @@ export function AuthProvider({ children }) {
     return result.user;
   };
 
-  const logout = async () => {
+    const logout = async () => {
     await signOut(auth);
+    localStorage.removeItem('accessToken');
+    localStorage.removeItem('refreshToken');
     setUser(null);
   };
 

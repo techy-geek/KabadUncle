@@ -1,2 +1,36 @@
 @import "tailwindcss";
 
+@theme {
+  /* Brand Colors (Eco-Green for Scrap/Recycling Trust) */
+  --color-brand-50: #ecfdf5;
+  --color-brand-100: #d1fae5;
+  --color-brand-500: #10b981;
+  --color-brand-600: #059669;
+  --color-brand-700: #047857;
+
+  /* Neutral Surfaces & Text */
+  --color-surface: #ffffff;
+  --color-surface-muted: #f8fafc;
+  --color-border-subtle: #e2e8f0;
+  --color-ink: #0f172a;
+  --color-ink-muted: #475569;
+
+  /* Semantic Status Colors (Booking States & Alerts) */
+  --color-status-pending: #f59e0b;
+  --color-status-confirmed: #2563eb;
+  --color-status-completed: #16a34a;
+  --color-status-cancelled: #dc2626;
+
+  /* Typography & Radii */
+  --font-sans: "Inter", system-ui, -apple-system, sans-serif;
+  --radius-card: 0.75rem;
+  --radius-btn: 0.5rem;
+}
+
+/* Base mobile-first defaults */
+body {
+  background-color: var(--color-surface-muted);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}

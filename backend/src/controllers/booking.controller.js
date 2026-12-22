@@ -10,8 +10,8 @@ import { uploadImageBuffer } from '../services/storage.service.js';
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
-export const createBooking = asyncHandler(async (req, res) => {
-  const {
+export const createBooking = asyncHandler(async (req,res) => {
+  const{
     customerName,
     customerPhone,
     address,
@@ -20,9 +20,22 @@ export const createBooking = asyncHandler(async (req, res) => {
     zoneId,
     slotDate,
     slotWindow,
-    estimatedItems = [],
   } = req.body;
+  if(!customerName || !customerPhone || !address || !zoneId || !slotDate || !slotWindow){
+    throw new ApiError(400, 'All required fields must be provided');
+  }
 
+  let estimatedItems = req.body.estimatedItems;
+  if(typeof estimatedItems === 'string'){
+    try{
+      estimatedItems = JSON.parse(estimatedItems);
+    }catch{
+      throw new ApiError(400, 'Invalid estimatedItems format. Must be valid JSON.');
+    }
+  }
+  if(!Array.isArray(estimatedItems) || estimatedItems.length === 0){
+    throw new ApiError(400, 'At least one item must be selected');
+  }
   const activeCount = await Booking.countDocuments({
     customerId: req.user._id,
     status: { $in: ['Pending Verification', 'Confirmed', 'Assigned', 'Picked Up'] },
@@ -39,6 +52,10 @@ export const createBooking = asyncHandler(async (req, res) => {
   }
 
   const parsedDate = new Date(slotDate);
+  if(Number.isNaN(parsedDate.getTime())){
+    throw new ApiError(400, 'Invalid date format');
+  }
+
   const dayName = WEEKDAYS[parsedDate.getUTCDay()];
   if (!zone.activeDays.includes(dayName)) {
     throw new ApiError(400, `Pickups in ${zone.zoneName} are only available on: ${zone.activeDays.join(', ')}`);
@@ -63,13 +80,18 @@ export const createBooking = asyncHandler(async (req, res) => {
   }
 
   const rateIds = estimatedItems.map((i) => i.rateCardId);
-  const rateDocs = await RateCard.find({ _id: { $in: rateIds }, isAvailable: true });
+  const rateDocs = await RateCard.find({ _id: { $in: rateIds }, city: zone.city, isAvailable: true });
   const rateMap = new Map(rateDocs.map((r) => [r._id.toString(), r]));
 
   const lockedRates = [];
   const normalizedEstimatedItems = estimatedItems.map((item) => {
     const rate = rateMap.get(String(item.rateCardId));
-    if (!rate) throw new ApiError(400, `Rate item ${item.rateCardId} is unavailable`);
+    if (!rate){
+      const quantity = Number(item.quantity);
+      if(!Number.isFinite(quantity) || quantity <= 0){
+        throw new ApiError(400,'Quantity for ${rate.itemName.en} must be greater than 0');
+      }
+    }
 
     lockedRates.push({
       rateCardId: rate._id,
@@ -90,10 +112,16 @@ export const createBooking = asyncHandler(async (req, res) => {
     };
   });
 
+  const applianceCount = normalizedEstimatedItems.filter((item)=>item.category === 'Appliances/E-Waste').reduce((sum,item)=>sum+item.quantity,0);
+  const maxAllowedPhotos = applianceCount * 2;
+  if(Array.isArray(req.files) && req.files.length > maxAllowedPhotos){
+    throw new ApiError(400,applianceCount === 0 ? 'Appliances photos are not allowed' : `Exceeded maximum allowed photos. Uploaded ${req.files.length}`);
+  } 
+
   const appliancePhotos = [];
-  if (Array.isArray(req.files) && req.files.length > 0) {
-    for (const file of req.files.slice(0, 6)) {
-      const url = await uploadImageBuffer(file.buffer, 'kabaduncle/appliances');
+  if(Array.isArray(req.files) && req.files.length > 0){
+    for(const file of req.files){
+      const url = await uploadImageBuffer(file.buffer,'kabaduncle/appliances');
       appliancePhotos.push(url);
     }
   }

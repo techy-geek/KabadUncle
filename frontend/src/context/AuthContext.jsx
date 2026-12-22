@@ -20,19 +20,82 @@ export function AuthProvider({ children }) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
-      if (firebaseUser) {
-        setUser({
-          id: firebaseUser.uid,
-          name: firebaseUser.displayName || 'User',
-          email: firebaseUser.email,
-          phone: firebaseUser.phoneNumber,
-          role: 'customer', // Later: replace with role returned from your friend's Express /api/auth/me endpoint
-        });
-      } else {
-        setUser(null);
+    let active = true;
+
+    const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
+      if (!firebaseUser) {
+        localStorage.removeItem('backend_token');
+        if (active) {
+          setUser(null);
+          setLoading(false);
+        }
+        return;
       }
-      setLoading(false);
+
+      const fallbackUser = {
+        id: firebaseUser.uid,
+        uid: firebaseUser.uid,
+        name: firebaseUser.displayName || 'User',
+        email: firebaseUser.email,
+        phone: firebaseUser.phoneNumber,
+        role: 'customer',
+      };
+
+      if (!API_BASE_URL) {
+        if (active) {
+          setUser(fallbackUser);
+          setLoading(false);
+        }
+        return;
+      }
+
+      try {
+        const idToken = await firebaseUser.getIdToken();
+
+        const res = await fetch(`${API_BASE_URL}${AUTH_SYNC_PATH}`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({
+            idToken,
+            uid: firebaseUser.uid,
+            name: firebaseUser.displayName || 'User',
+            email: firebaseUser.email || null,
+            phone: firebaseUser.phoneNumber || null,
+          }),
+        });
+
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData.message || `Auth sync failed (${res.status})`);
+        }
+
+        const data = await res.json();
+        const backendToken = data.token || data.accessToken || data.data?.token;
+        if (backendToken) {
+          localStorage.setItem('backend_token', backendToken);
+        }
+
+        const dbUser = data.user || data.data?.user || data;
+
+        if (active) {
+          setUser({
+            id: dbUser._id || dbUser.id || firebaseUser.uid,
+            uid: firebaseUser.uid,
+            name: dbUser.name || firebaseUser.displayName || 'User',
+            email: dbUser.email || firebaseUser.email,
+            phone: dbUser.phone || firebaseUser.phoneNumber,
+            role: dbUser.role || 'customer',
+          });
+        }
+      } catch (err) {
+        console.error('Backend auth sync failed:', err);
+        if (active) setUser(fallbackUser);
+      } finally {
+        if (active) setLoading(false);
+      }
     });
 
     return () => {

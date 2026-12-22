@@ -141,11 +141,11 @@ export async function assignPartner(id, partnerName = 'Partner Bhaiya') {
   return updated.find((b) => b.id === id);
 }
 
-export async function completeBooking(id, { measuredWeight, finalPayout }) {
+export async function completeBooking(id, { measuredWeight, finalPayout, scaleProofPhoto = '' }) {
   if (isLiveApi) {
     return request(`/bookings/${encodeURIComponent(id)}/complete`, {
       method: 'PATCH',
-      body: JSON.stringify({ measuredWeight, finalPayout }),
+      body: JSON.stringify({ measuredWeight, finalPayout, scaleProofPhoto }),
     });
   }
   const updated = readBookings().map((b) =>
@@ -155,6 +155,7 @@ export async function completeBooking(id, { measuredWeight, finalPayout }) {
           status: 'Completed',
           measuredWeight,
           finalPayout,
+          scaleProofPhoto,
           completedAt: new Date().toISOString(),
         }
       : b

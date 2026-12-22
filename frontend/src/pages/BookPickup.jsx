@@ -1,26 +1,53 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate, useOutletContext } from 'react-router-dom';
 import { Calendar, Clock, MapPin, CheckCircle2, Package } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { SERVICE_ZONES } from '../data/mockData';
+import { fetchZones, createBooking } from '../lib/api';
 
-const SCRAP_CATEGORIES = ['Paper & Books', 'Plastic', 'Iron & Metal', 'Copper / Brass', 'Large Appliances', 'E-Waste'];
-const TIME_SLOTS = ['10:00 AM – 12:00 PM', '12:00 PM – 2:00 PM', '2:00 PM – 4:00 PM', '4:00 PM – 6:00 PM'];
+const SCRAP_CATEGORIES = [
+  'Paper & Books',
+  'Plastic',
+  'Iron & Metal',
+  'Copper / Brass',
+  'Large Appliances',
+  'E-Waste',
+];
+const TIME_SLOTS = [
+  '10:00 AM – 12:00 PM',
+  '12:00 PM – 2:00 PM',
+  '2:00 PM – 4:00 PM',
+  '4:00 PM – 6:00 PM',
+];
 
 export default function BookPickup() {
   const { city } = useOutletContext();
   const { user } = useAuth();
   const navigate = useNavigate();
 
-  const zones = SERVICE_ZONES[city] || SERVICE_ZONES.Guwahati;
-
+  const [zones, setZones] = useState([]);
   const [selectedCategories, setSelectedCategories] = useState(['Paper & Books']);
-  const [zone, setZone] = useState(zones[0]?.name || '');
-  const [date, setDate] = useState(() => new Date(Date.now() + 86400000).toISOString().split('T')[0]);
+  const [zone, setZone] = useState('');
+  const [date, setDate] = useState(() =>
+    new Date(Date.now() + 86400000).toISOString().split('T')[0]
+  );
   const [slot, setSlot] = useState(TIME_SLOTS[0]);
   const [address, setAddress] = useState('');
   const [notes, setNotes] = useState('');
   const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    fetchZones(city).then((data) => {
+      if (active) {
+        setZones(data);
+        setZone(data[0]?.name || '');
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [city]);
 
   const toggleCategory = (cat) => {
     setSelectedCategories((prev) =>
@@ -28,7 +55,7 @@ export default function BookPickup() {
     );
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
 
@@ -41,26 +68,24 @@ export default function BookPickup() {
       return;
     }
 
-    const newBooking = {
-      id: 'BK-' + Math.floor(100000 + Math.random() * 900000),
-      userId: user?.id || 'guest',
-      city,
-      zone: zone || zones[0]?.name,
-      categories: selectedCategories,
-      date,
-      slot,
-      address: address.trim(),
-      notes: notes.trim(),
-      status: 'Pending',
-      estimatedPayout: null,
-      createdAt: new Date().toISOString(),
-    };
-
-    // Save locally until POST /api/bookings is connected
-    const existing = JSON.parse(localStorage.getItem('scrap_bookings') || '[]');
-    localStorage.setItem('scrap_bookings', JSON.stringify([newBooking, ...existing]));
-
-    navigate('/dashboard', { state: { newBookingId: newBooking.id } });
+    setSubmitting(true);
+    try {
+      const created = await createBooking({
+        userId: user?.id || 'guest',
+        city,
+        zone: zone || zones[0]?.name || '',
+        categories: selectedCategories,
+        date,
+        slot,
+        address: address.trim(),
+        notes: notes.trim(),
+      });
+      navigate('/dashboard', { state: { newBookingId: created.id || created._id } });
+    } catch (err) {
+      setError(err.message || 'Could not schedule pickup. Please try again.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -189,10 +214,11 @@ export default function BookPickup() {
 
         <button
           type="submit"
-          className="w-full py-3 rounded-btn bg-brand-600 text-white text-sm font-semibold hover:bg-brand-700 flex items-center justify-center gap-2 transition-colors cursor-pointer"
+          disabled={submitting}
+          className="w-full py-3 rounded-btn bg-brand-600 text-white text-sm font-semibold hover:bg-brand-700 disabled:opacity-50 flex items-center justify-center gap-2 transition-colors cursor-pointer"
         >
           <CheckCircle2 className="w-4 h-4" />
-          Confirm Pickup Booking
+          {submitting ? 'Scheduling...' : 'Confirm Pickup Booking'}
         </button>
       </form>
     </div>

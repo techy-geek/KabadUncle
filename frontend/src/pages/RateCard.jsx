@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useOutletContext } from 'react-router-dom';
 import { Search, ArrowRight } from 'lucide-react';
-import { SCRAP_RATES } from '../data/mockData';
+import { fetchRates } from '../lib/api';
 
 const CATEGORIES = ['All', 'Paper', 'Plastic', 'Metal'];
 
@@ -9,9 +9,18 @@ export default function RateCard() {
   const { city } = useOutletContext();
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [search, setSearch] = useState('');
-  const [applianceTab, setApplianceTab] = useState('working'); // 'working' | 'nonWorking'
+  const [applianceTab, setApplianceTab] = useState('working');
+  const [cityData, setCityData] = useState({ standard: [], appliances: [] });
 
-  const cityData = SCRAP_RATES[city] || SCRAP_RATES.Guwahati;
+  useEffect(() => {
+    let active = true;
+    fetchRates(city).then((data) => {
+      if (active && data) setCityData(data);
+    });
+    return () => {
+      active = false;
+    };
+  }, [city]);
 
   const filteredStandard = cityData.standard.filter((item) => {
     const matchesCat = selectedCategory === 'All' || item.category === selectedCategory;
@@ -25,7 +34,6 @@ export default function RateCard() {
 
   return (
     <div className="space-y-8">
-      {/* Header + Search */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl sm:text-3xl font-bold text-ink">
@@ -48,7 +56,6 @@ export default function RateCard() {
         </div>
       </div>
 
-      {/* Standard Scrap Section */}
       <section className="space-y-4">
         <div className="flex flex-wrap items-center gap-2">
           {CATEGORIES.map((cat) => (
@@ -87,7 +94,6 @@ export default function RateCard() {
         </div>
       </section>
 
-      {/* Large Appliances (Working vs. Non-Working) */}
       <section className="bg-surface border border-border-subtle rounded-card p-5 sm:p-6 shadow-xs space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
@@ -136,11 +142,12 @@ export default function RateCard() {
         </div>
       </section>
 
-      {/* Bottom CTA */}
       <div className="flex items-center justify-between bg-brand-50 border border-brand-100 rounded-card p-5">
         <div>
           <h3 className="font-semibold text-ink">Ready to clear out your scrap?</h3>
-          <p className="text-xs text-ink-muted">Free doorstep pickup in {city} with digital weighing.</p>
+          <p className="text-xs text-ink-muted">
+            Free doorstep pickup in {city} with digital weighing.
+          </p>
         </div>
         <Link
           to="/book"

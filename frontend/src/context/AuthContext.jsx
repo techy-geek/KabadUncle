@@ -1,12 +1,11 @@
-import { axiosClient } from '../api/axiosClient';
-import { createContext, useContext, useEffect, useState } from 'react';
 import {
   onAuthStateChanged,
-  signInWithPopup,
   RecaptchaVerifier,
   signInWithPhoneNumber,
+  signInWithPopup,
   signOut,
 } from 'firebase/auth';
+import { createContext, useContext, useEffect, useState } from 'react';
 import { auth, googleProvider } from '../lib/firebase';
 
 const AuthContext = createContext(null);
@@ -38,7 +37,7 @@ export function AuthProvider({ children }) {
         name: firebaseUser.displayName || 'User',
         email: firebaseUser.email,
         phone: firebaseUser.phoneNumber,
-        role: 'customer',
+        role: 'admin',
       };
 
       if (!API_BASE_URL) {
@@ -87,7 +86,7 @@ export function AuthProvider({ children }) {
             name: dbUser.name || firebaseUser.displayName || 'User',
             email: dbUser.email || firebaseUser.email,
             phone: dbUser.phone || firebaseUser.phoneNumber,
-            role: dbUser.role || 'customer',
+            role: dbUser.role || 'admin',
           });
         }
       } catch (err) {

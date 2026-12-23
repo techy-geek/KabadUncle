@@ -169,24 +169,69 @@ export const rescheduleOrCancelBooking = asyncHandler(async (req, res) => {
   const startHour = slotConfig?.startHour ?? 10;
   const slotStart = new Date(booking.slotDate);
   slotStart.setUTCHours(startHour, 0, 0, 0);
+  const istSlotStartMs = slotStart.getTime() - 330 * 60 * 1000;
+  const twoHoursBeforeMs = istSlotStartMs - 2 * 60 * 60 * 1000;
 
-  const twoHoursBefore = new Date(slotStart.getTime() - 2 * 60 * 60 * 1000);
-  if (Date.now() > twoHoursBefore.getTime()) {
-    throw new ApiError(400, 'Reschedule or cancellation is only allowed up to 2 hours before slot start');
+
+  if(booking.status !== 'Reschedule Required' && Date.now() > twoHoursBeforeMs){
+    throw new ApiError(400,'Reschedule or cancellation is not allowed before 2 hours of the slot');
   }
-
   if (action === 'cancel') {
     booking.status = 'Cancelled';
-  } else if (action === 'reschedule') {
-    if (!newSlotDate || !newSlotWindow) {
-      throw new ApiError(400, 'newSlotDate and newSlotWindow are required to reschedule');
+  } 
+  else if(action === 'reschedule'){
+    if(!newSlotDate || !newSlotWindow){
+      throw new ApiError(400,'New Slot Date and New Slot Window Required');
     }
-    booking.slotDate = new Date(newSlotDate);
+    const zone = booking.zoneId;
+    if(!zone) throw new ApiError(404,'Zone is not available');
+    if(zone.isPaused) throw new ApiError(400,'Zone is temporarily unavailable');
+    
+    const parsedNewDate = new Date(newSlotDate);
+    if(Number.isNaN(parsedNewDate.getTime())){
+      throw new ApiError(400,'Invalid Date Format - YYYY-MM_DD');
+    }
+
+    const newDayName = WEEKDAYS[parsedNewDate.getUTCDay()];
+    if(!zone.activeDays.includes(newDayName)){
+      throw new ApiError(400,`Pickups in ${zone.zoneName} are only available on: ${zone.activeDays.join(',')}`);
+    }
+
+    const newSlotConfig = zone.timeSlots.find((s) => s.window === newSlotWindow);
+    if(!newSlotConfig){
+      throw new ApiError(400,'Invalid Time Slot');
+    }
+    const newSlotStart = new Date(parsedNewDate);
+    newSlotStart.setUTCHours(newSlotConfig.startHour,0,0,0);
+    const newIstStartMs = newSlotStart.getTime() - 330 * 60 * 1000;
+    if(Date.now() > newIstStartMs - 2 * 60 * 60 * 1000){
+      throw new ApiError(400,'Cannot reschedulte to a past slot or within 2 hours of slot start');
+    }
+
+    const startOfDay = new Date(parsedNewDate);
+    startOfDay.setUTCHours(0,0,0,0);
+    const endOfDay = new Date(parsedNewDate);
+    endOfDay.setUTCHours(23,59,59,999);
+    const slotBookings = await Booking.countDocuments({
+      _id : {$ne : booking._id},
+      zoneId : zone._id,
+      slotDate: {$gte: startOfDay, $lte : endOfDay},
+      slotWindow :  newSlotWindow,
+      status: {$nin: ['Cancelled']},
+    });
+
+    if(slotBookings >= newSlotConfig.maxCapacity){
+      throw new ApiError(409,'Selected time slot is full. Please choose another time slot');
+    }
+
+    booking.slotDate = parsedNewDate;
     booking.slotWindow = newSlotWindow;
+    booking.partnerId = null;
     booking.status = 'Pending Verification';
-  } else {
-    throw new ApiError(400, 'Invalid action. Use cancel or reschedule.');
   }
+  else {
+  throw new ApiError(400, 'Invalid action. Use cancel or reschedule.');
+}
 
   await booking.save();
   res.status(200).json(new ApiResponse(200, booking, `Booking ${action}led successfully`));

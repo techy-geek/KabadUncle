@@ -8,6 +8,9 @@ import RateCard from './pages/RateCard';
 import BookPickup from './pages/BookPickup';
 import Dashboard from './pages/Dashboard';
 
+import PartnerDashboard from './pages/PartnerDashboard';
+import AdminDashboard from './pages/AdminDashboard';
+
 const Placeholder = ({ title, subtitle }) => (
   <div className="bg-surface border border-border-subtle rounded-card p-6 sm:p-8 shadow-xs">
     <h1 className="text-2xl font-bold text-ink">{title}</h1>
@@ -46,25 +49,25 @@ export default function App() {
   }
 />
 
-            {/* Partner Mobile-Web Portal */}
-            <Route
-              path="/partner"
-              element={
-                <ProtectedRoute allowedRoles={['partner', 'admin']}>
-                  <Placeholder title="Partner Assigned Pickups" subtitle="Partner weight entry & scale-proof shell." />
-                </ProtectedRoute>
-              }
-            />
+           {/* Partner Mobile-Web Portal */}
+<Route
+  path="/partner"
+  element={
+    <ProtectedRoute allowedRoles={['partner', 'admin']}>
+      <PartnerDashboard />
+    </ProtectedRoute>
+  }
+/>
 
-            {/* Admin Operations Panel */}
-            <Route
-              path="/admin"
-              element={
-                <ProtectedRoute allowedRoles={['admin']}>
-                  <Placeholder title="Admin Operations Panel" subtitle="Order queue, rate editor & QR manager shell." />
-                </ProtectedRoute>
-              }
-            />
+{/* Admin Operations Panel */}
+<Route
+  path="/admin"
+  element={
+    <ProtectedRoute allowedRoles={['admin']}>
+      <AdminDashboard />
+    </ProtectedRoute>
+  }
+/>
 
             <Route path="*" element={<Placeholder title="404 – Page Not Found" />} />
           </Route>

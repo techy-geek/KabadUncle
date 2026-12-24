@@ -147,11 +147,85 @@ export const createBooking = asyncHandler(async (req,res) => {
 });
 
 export const getMyBookings = asyncHandler(async (req, res) => {
-  const bookings = await Booking.find({ customerId: req.user._id })
-    .populate('zoneId', 'city zoneName minOrderValue doorstepFee')
-    .sort({ createdAt: -1 });
+  const {view , status} = req.query;
+  const filter = {customerId : req.user._id};
+  if(status){
+    filter.status = status;
+  }
+  else if(view === 'active'){
+    filter.status = {$in : ['Pending Verification', 'Confirmed', 'Assigned','Picked Up','Reschedule Required']};
+  }
+  else if(view === 'history'){
+    filter.status = {$in : ['Completed', 'Cancelled']};
+  }
 
+  const bookings = await Booking.find(filter).populate('zoneId', 'city zoneName minOrderValue doorstepFee').sort({ createdAt: -1 });
   res.status(200).json(new ApiResponse(200, bookings, 'Customer bookings fetched'));
+});
+
+export const getMySummary = asyncHandler(async (req, res) => {
+  const customerId = req.user._id;
+
+  const [financialAgg, kgAgg, activePickups] = await Promise.all([
+    // Calculates total completed pickups and total money earned directly inside MongoDB:
+    Booking.aggregate([
+      { $match: { customerId, status: 'Completed' } },
+      {
+        $group: {
+          _id: null,
+          completedPickups: { $sum: 1 },
+          totalMoneyEarned: {
+            $sum: { $cond: [{ $gt: ['$netAmount', 0] }, '$netAmount', 0] },
+          },
+        },
+      },
+    ]),
+    // Adds up all quantities measured in kilograms across every completed booking
+    Booking.aggregate([
+      { $match: { customerId, status: 'Completed' } },
+      { $unwind: { path: '$actualItems', preserveNullAndEmptyArrays: false } },
+      { $match: { 'actualItems.unit': 'kg' } },
+      {
+        $group: {
+          _id: null,
+          totalKgRecycled: { $sum: '$actualItems.quantity' },
+        },
+      },
+    ]),
+    Booking.countDocuments({
+      customerId,
+      status: { $in: ['Pending Verification', 'Confirmed', 'Assigned', 'Picked Up', 'Reschedule Required'] },
+    }),
+  ]);
+  // . Adding ?. tells JS: "if the left side is undefined or null, stop and return undefined instead of crashing
+  const completedPickups = financialAgg[0]?.completedPickups || 0;
+  const totalMoneyEarned = Number((financialAgg[0]?.totalMoneyEarned || 0).toFixed(2));
+  const totalKgRecycled = Number((kgAgg[0]?.totalKgRecycled || 0).toFixed(2));
+
+  res.status(200).json(
+    new ApiResponse(
+      200,
+      {
+        activePickups,
+        completedPickups,
+        totalMoneyEarned,
+        totalKgRecycled,
+        estimatedCo2SavedKg: Number((totalKgRecycled * 1.8).toFixed(1)),
+      },
+      'Customer summary fetched'
+    )
+  );
+}); 
+
+
+export const getBookingById = asyncHandler(async(req,res)=>{
+  const booking = await Booking.findById(req.params.bookingId).populate('zoneId','city zoneName minOrderValue doorstepFee timeSlots activeDays');
+  if(!booking) throw new ApiError(404,'Booking not found');
+  const isOwner = booking.customerId.toString() === req.user._id.toString();
+  if(!isOwner && req.user.role !== 'admin'){
+    throw new ApiError(403,'You can not view this booking');
+  }
+  return res.status(200).json(new ApiResponse(200, booking, 'Booking details fetched successfully'));
 });
 
 export const rescheduleOrCancelBooking = asyncHandler(async (req, res) => {

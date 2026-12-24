@@ -1,18 +1,15 @@
+import { createContext, useContext, useEffect, useState } from 'react';
 import {
   onAuthStateChanged,
+  signInWithPopup,
   RecaptchaVerifier,
   signInWithPhoneNumber,
-  signInWithPopup,
   signOut,
 } from 'firebase/auth';
-import { createContext, useContext, useEffect, useState } from 'react';
 import { auth, googleProvider } from '../lib/firebase';
+import { API_V1_BASE } from '../lib/api';
 
 const AuthContext = createContext(null);
-
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL?.trim().replace(/\/$/, '') || '';
-// Update this path if your friend's backend route uses a different name (e.g. '/auth/firebase' or '/auth/login')
-const AUTH_SYNC_PATH = '/auth/sync';
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
@@ -23,7 +20,7 @@ export function AuthProvider({ children }) {
 
     const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
       if (!firebaseUser) {
-        localStorage.removeItem('backend_token');
+        localStorage.removeItem('accessToken');
         if (active) {
           setUser(null);
           setLoading(false);
@@ -36,11 +33,11 @@ export function AuthProvider({ children }) {
         uid: firebaseUser.uid,
         name: firebaseUser.displayName || 'User',
         email: firebaseUser.email,
-        phone: firebaseUser.phoneNumber,
-        role: 'admin',
+        phone: firebaseUser.phoneNumber || '',
+        role: 'customer',
       };
 
-      if (!API_BASE_URL) {
+      if (!API_V1_BASE) {
         if (active) {
           setUser(fallbackUser);
           setLoading(false);
@@ -50,47 +47,45 @@ export function AuthProvider({ children }) {
 
       try {
         const idToken = await firebaseUser.getIdToken();
+        const preferredLanguage = localStorage.getItem('preferredLanguage') || 'en';
 
-        const res = await fetch(`${API_BASE_URL}${AUTH_SYNC_PATH}`, {
+        const res = await fetch(`${API_V1_BASE}/auth/firebase-login`, {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${idToken}`,
-          },
+          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             idToken,
-            uid: firebaseUser.uid,
             name: firebaseUser.displayName || 'User',
-            email: firebaseUser.email || null,
-            phone: firebaseUser.phoneNumber || null,
+            preferredLanguage,
           }),
         });
 
+        const envelope = await res.json().catch(() => ({}));
         if (!res.ok) {
-          const errData = await res.json().catch(() => ({}));
-          throw new Error(errData.message || `Auth sync failed (${res.status})`);
+          throw new Error(envelope?.message || `Auth failed (${res.status})`);
         }
 
-        const data = await res.json();
-        const backendToken = data.token || data.accessToken || data.data?.token;
-        if (backendToken) {
-          localStorage.setItem('backend_token', backendToken);
+        const payload = envelope?.data || envelope;
+        const accessToken = payload?.accessToken;
+        if (accessToken) {
+          localStorage.setItem('accessToken', accessToken);
         }
 
-        const dbUser = data.user || data.data?.user || data;
+        const dbUser = payload?.user || payload;
+        const rawRole = String(dbUser?.role || 'customer').toLowerCase();
 
         if (active) {
           setUser({
-            id: dbUser._id || dbUser.id || firebaseUser.uid,
+            id: dbUser?._id || dbUser?.id || firebaseUser.uid,
             uid: firebaseUser.uid,
-            name: dbUser.name || firebaseUser.displayName || 'User',
-            email: dbUser.email || firebaseUser.email,
-            phone: dbUser.phone || firebaseUser.phoneNumber,
-            role: dbUser.role || 'admin',
+            name: dbUser?.name || firebaseUser.displayName || 'User',
+            email: dbUser?.email || firebaseUser.email,
+            phone: dbUser?.phone || firebaseUser.phoneNumber || '',
+            preferredLanguage: dbUser?.preferredLanguage || preferredLanguage,
+            role: rawRole === 'user' ? 'customer' : rawRole,
           });
         }
       } catch (err) {
-        console.error('Backend auth sync failed:', err);
+        console.error('Backend firebase-login failed:', err);
         if (active) setUser(fallbackUser);
       } finally {
         if (active) setLoading(false);
@@ -130,8 +125,9 @@ export function AuthProvider({ children }) {
     return result.user;
   };
 
-    const logout = async () => {
+  const logout = async () => {
     await signOut(auth);
+    localStorage.removeItem('accessToken');
     setUser(null);
   };
 

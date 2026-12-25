@@ -11,7 +11,7 @@ router.use(authenticate, authorizeRoles('partner'));
 router.get('/pickups', getAssignedPickups);
 router.post(
   '/pickups/:bookingId/submit',
-  upload.fields([{ name: 'scaleProofPhoto', maxCount: 1 }]),
+  upload.fields([{ name: 'scaleProofPhoto', maxCount: 1 },{ name: 'deductionPhotos', maxCount: 5 }]),
   submitPickupWeights
 );
 

@@ -9,7 +9,7 @@ export function errorHandler(err, _req, res, _next) {
     if (err.code === 'LIMIT_FILE_SIZE') {
       message = 'Each uploaded photo must be 5MB or smaller';
     } else if (err.code === 'LIMIT_UNEXPECTED_FILE') {
-      message = 'Unexpected upload field name (use appliancePhotos)';
+      message = 'Unexpected upload field name';
     } else if (err.code === 'LIMIT_FILE_COUNT') {
       message = 'Too many photos uploaded';
     }

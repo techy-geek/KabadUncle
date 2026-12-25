@@ -21,38 +21,42 @@ export const listAllBookings = asyncHandler(async (req, res) => {
   res.status(200).json(new ApiResponse(200, bookings, 'All bookings fetched'));
 });
 
+// verify booking call and assignPartner
 export const verifyBookingCall = asyncHandler(async (req, res) => {
   const { bookingId } = req.params;
-  const { outcome } = req.body;
+  const outcome = req.body.outcome || 'Confirmed';
+  const allowedOutcomes = ['Confirmed', 'Reschedule', 'Required', 'Cancelled'];
+  if (!allowedOutcomes.includes(outcome)) throw new ApiError(400, 'Invalid outcome');
 
   const booking = await Booking.findById(bookingId);
-  if (!booking) throw new ApiError(404, 'Booking not found');
-
+  if (!booking) throw new ApiError('Booking not found');
+  if (!['Pending Verification', 'Reschedule Required'].includes(booking.status)) {
+    throw new ApiError(400, `Cannot verify booking in ${booking.status} state`);
+  }
   booking.phoneVerifiedAt = new Date();
-  booking.verifiedByAdminId = req.user._id;
-  booking.status = outcome || 'Confirmed';
+  booking.verifiedByAdminId = req.user.id;
+  booking.status = outcome;
   await booking.save();
+  res.status(200).json(new ApiResponse(200, booking, `Phone call verification ${outcome} successfully`))
+})
 
-  res.status(200).json(new ApiResponse(200, booking, 'Phone verification logged'));
-});
 
-export const assignPartner = asyncHandler(async (req, res) => {
-  const { bookingId } = req.params;
-  const { partnerId } = req.body;
-
-  const partner = await User.findOne({ _id: partnerId, role: 'partner' });
-  if (!partner) throw new ApiError(404, 'Pickup partner not found');
+export const assignPartner = asyncHandler(async(req,res)=>{
+  const {bookingId} = req.params;
+  const {partnerId} = req.body;
+  if(!partnerId) throw new ApiError(400,'Partner id not found');
+  const partner = await User.findOne({_id:partnerId,role:'partner'});
+  if(!partner) throw new ApiError(404,'Partner not found');
 
   const booking = await Booking.findById(bookingId);
-  if (!booking) throw new ApiError(404, 'Booking not found');
-
+  if(!booking) throw new ApiError(404,'Booking not found');
+  if(!['Confirmed','Reschedule'].includes(booking.status)) throw new ApiError(400,'Booking cannot be assigned');
   booking.partnerId = partner._id;
   booking.status = 'Assigned';
   await booking.save();
+  res.status(200).json(new ApiResponse(200,booking,'Partner assigned successfully'));
 
-  res.status(200).json(new ApiResponse(200, booking, 'Partner assigned'));
-});
-
+})
 export const completeAndSettleBooking = asyncHandler(async (req, res) => {
   const { bookingId } = req.params;
   const { paymentMode, paymentRefId } = req.body;
@@ -76,7 +80,7 @@ export const completeAndSettleBooking = asyncHandler(async (req, res) => {
       to: booking.customerId.email,
       subject: `Digital Receipt - ${booking.bookingCode}`,
       html: `<p>Hi ${booking.customerName},</p><p>Your scrap pickup (${booking.bookingCode}) is completed. Net Settlement: ₹${booking.netAmount}.</p>`,
-    }).catch(() => {});
+    }).catch(() => { });
   }
 
   res.status(200).json(new ApiResponse(200, { booking, receipt }, 'Booking verified and digital receipt issued'));

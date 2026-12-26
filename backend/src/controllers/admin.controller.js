@@ -57,31 +57,36 @@ export const assignPartner = asyncHandler(async(req,res)=>{
   res.status(200).json(new ApiResponse(200,booking,'Partner assigned successfully'));
 
 })
-export const completeAndSettleBooking = asyncHandler(async (req, res) => {
-  const { bookingId } = req.params;
-  const { paymentMode, paymentRefId } = req.body;
 
-  const booking = await Booking.findById(bookingId).populate('customerId', 'email name');
-  if (!booking) throw new ApiError(404, 'Booking not found');
-  if (!booking.scaleProofPhoto) {
-    throw new ApiError(400, 'Cannot complete booking without scale-reading photo proof');
+export const completeAndSettleBooking = asyncHandler(async(req,res) => {
+  const {bookingId} = req.params;
+  const {paymentMode,paymentRefId} = req.body;
+  const booking = await Booking.findById(bookingId).populate('customerId','email name');
+  if(!booking) throw new ApiError(404,"Booking not found");
+  if(booking.status !== 'Picked Up'){
+    throw new ApiError(400,'Booking must be in picked up status before completion');
   }
-
-  booking.paymentMode = paymentMode || booking.paymentMode || 'UPI';
+  if(!booking.scaleProofPhoto) throw new ApiError(400,'Scale proof photo not uploaded');
+  // TODO: add
+  const finalPaymentMode = paymentMode || booking.paymentMode || 'UPI';
+  if(!['UPI','Cash','AdminQR'].includes(finalPaymentMode)){
+    throw new ApiError(400,'Payment mode must be UPI,Cash or Admin QR');
+  }
+  if(['UPI','AdminQR'].includes(finalPaymentMode) && !(paymentRefId || booking.paymentRefId)){
+    throw new ApiError(400,'Payment Reference ID is required for AdminQR payment mode');
+  }
+  booking.paymentMode = finalPaymentMode;
   booking.paymentRefId = paymentRefId || booking.paymentRefId;
   booking.status = 'Completed';
-  booking.receiptUrl = `/receipts/${booking._id}`;
+  booking.receiptUrl = `receipts/${booking._id}`;
   await booking.save();
-
   const receipt = buildDigitalReceipt(booking);
 
-  if (booking.customerId?.email) {
     await sendTransactionalEmail({
-      to: booking.customerId.email,
-      subject: `Digital Receipt - ${booking.bookingCode}`,
-      html: `<p>Hi ${booking.customerName},</p><p>Your scrap pickup (${booking.bookingCode}) is completed. Net Settlement: ₹${booking.netAmount}.</p>`,
-    }).catch(() => { });
-  }
+    to: booking.customerId?.email,
+    subject: `Digital Receipt - ${booking.bookingCode}`,
+    html: `<p>Hi ${booking.customerName},</p><p>Your scrap pickup (${booking.bookingCode}) is completed. Net Settlement: ₹${booking.netAmount} (${booking.paymentMode} Ref: ${booking.paymentRefId || 'Cash'}).</p>`,
+  }).catch((err) => console.error('Email notification failed:', err.message));
 
   res.status(200).json(new ApiResponse(200, { booking, receipt }, 'Booking verified and digital receipt issued'));
 });

@@ -1,6 +1,10 @@
 export function buildDigitalReceipt(booking) {
+  const items = booking.actualItems || [];
+  const totalDeductions = Number(items.reduce((sum,item) => sum + (item.deductionAmount || 0),0)).toFixed(2);
+
   return {
     bookingCode: booking.bookingCode,
+    status: booking.status,
     issuedAt: new Date().toISOString(),
     customerName: booking.customerName,
     address: booking.address,

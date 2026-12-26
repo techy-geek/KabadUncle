@@ -38,7 +38,6 @@ async function request(path, options = {}) {
   return body;
 }
 
-// Normalizes live MongoDB booking documents so existing UI components read consistent fields
 export function normalizeBooking(b) {
   if (!b) return null;
   const zoneObj = typeof b.zoneId === 'object' && b.zoneId !== null ? b.zoneId : null;
@@ -85,10 +84,11 @@ export function isWithinTwoHourCutoff(dateStr, slotStr) {
   return slotStart.getTime() - Date.now() < 2 * 60 * 60 * 1000;
 }
 
-// --- Zones & Availability (#5) ---
+// --- Zones, Availability & Pause Controls ---
 export async function fetchZones(city) {
   if (!isLiveApi) return SERVICE_ZONES[city] || [];
-  const res = await request(`/zones?city=${encodeURIComponent(city)}`);
+  const qs = city ? `?city=${encodeURIComponent(city)}` : '';
+  const res = await request(`/zones${qs}`);
   return res?.data?.zones || res?.data || [];
 }
 
@@ -116,7 +116,19 @@ export async function fetchZoneAvailability(zoneId, date) {
   return res?.data?.slots || res?.data || [];
 }
 
-// --- Rate Cards (#12) ---
+export async function pauseZone(zoneId, { isPaused, rescheduleToDate } = {}) {
+  const payload = { isPaused: Boolean(isPaused) };
+  if (isPaused && rescheduleToDate) {
+    payload.rescheduleToDate = rescheduleToDate;
+  }
+  const res = await request(`/zones/${encodeURIComponent(zoneId)}/pause`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+  return res?.data?.zone || res?.data;
+}
+
+// --- Rate Cards ---
 export async function fetchRateCards(city) {
   if (!isLiveApi) {
     const cityData = SCRAP_RATES[city] || SCRAP_RATES.Guwahati;
@@ -146,6 +158,14 @@ export async function fetchRateCards(city) {
   return res?.data?.rateCards || res?.data || [];
 }
 
+export async function createRateCard(fields) {
+  const res = await request('/rate-cards', {
+    method: 'POST',
+    body: JSON.stringify(fields),
+  });
+  return res?.data?.rateCard || res?.data;
+}
+
 export async function updateRateCard(rateId, fields) {
   const res = await request(`/rate-cards/${encodeURIComponent(rateId)}`, {
     method: 'PATCH',
@@ -154,25 +174,44 @@ export async function updateRateCard(rateId, fields) {
   return res?.data?.rateCard || res?.data;
 }
 
-// --- Customer Bookings (#4, #6, #7, #8) ---
+// --- Customer Bookings & Summary (Day 8) ---
 export async function createBooking(formData) {
   const res = await request('/bookings', {
     method: 'POST',
-    body: formData, // multipart/form-data
+    body: formData,
   });
   return normalizeBooking(res?.data?.booking || res?.data);
 }
 
-export async function fetchMyBookings() {
-  const res = await request('/bookings/my');
+export async function fetchMyBookings(view = 'active') {
+  const qs = view ? `?view=${encodeURIComponent(view)}` : '';
+  const res = await request(`/bookings/my${qs}`);
   const list = res?.data?.bookings || res?.data || [];
   return list.map(normalizeBooking);
 }
 
+export async function fetchMySummary() {
+  const res = await request('/bookings/my/summary');
+  return (
+    res?.data?.summary ||
+    res?.data || {
+      activePickups: 0,
+      completedPickups: 0,
+      totalMoneyEarned: 0,
+      totalKgRecycled: 0,
+      estimatedCo2SavedKg: 0,
+    }
+  );
+}
+
+export async function fetchBookingById(bookingId) {
+  const res = await request(`/bookings/${encodeURIComponent(bookingId)}`);
+  return normalizeBooking(res?.data?.booking || res?.data);
+}
+
 export async function fetchBookings(params = {}) {
-  // Default helper used by Dashboard -> customer's own bookings
   if (params.scope === 'admin') return fetchAdminBookings(params);
-  return fetchMyBookings();
+  return fetchMyBookings(params.view || 'active');
 }
 
 export async function modifyBooking(bookingId, { action, newSlotDate, newSlotWindow }) {
@@ -195,7 +234,7 @@ export async function rescheduleBooking(bookingId, { date, slot }) {
   });
 }
 
-// --- Admin Operations (#6, #9, #11) ---
+// --- Admin Operations (Day 9) ---
 export async function fetchAdminBookings(params = {}) {
   const clean = Object.fromEntries(
     Object.entries(params).filter(([k, v]) => k !== 'scope' && v && v !== 'All')
@@ -204,6 +243,19 @@ export async function fetchAdminBookings(params = {}) {
   const res = await request(`/admin/bookings${qs ? `?${qs}` : ''}`);
   const list = res?.data?.bookings || res?.data || [];
   return list.map(normalizeBooking);
+}
+
+export async function verifyAdminBooking(bookingId, outcome) {
+  const res = await request(`/admin/bookings/${encodeURIComponent(bookingId)}/verify`, {
+    method: 'PATCH',
+    body: JSON.stringify({ outcome }),
+  });
+  return normalizeBooking(res?.data?.booking || res?.data);
+}
+
+export async function fetchAdminPartners() {
+  const res = await request('/admin/partners');
+  return res?.data?.partners || res?.data || [];
 }
 
 export async function assignPartner(bookingId, partnerId) {
@@ -222,27 +274,49 @@ export async function completeAdminBooking(bookingId, { paymentMode, paymentRefI
   return normalizeBooking(res?.data?.booking || res?.data);
 }
 
-// --- Partner Pickups (#10) ---
+// Add under Admin Operations in frontend/src/lib/api.js
+export async function fetchAdminAnalytics() {
+  const res = await request('/admin/analytics');
+  return res?.data || res;
+}
+
+// --- Partner Pickups ---
 export async function fetchPartnerPickups() {
   const res = await request('/partner/pickups');
   const list = res?.data?.pickups || res?.data?.bookings || res?.data || [];
   return list.map(normalizeBooking);
 }
 
-export async function submitPartnerPickup(bookingId, { actualItems, scaleProofPhoto }) {
+// Replace submitPartnerPickup in frontend/src/lib/api.js
+export async function submitPartnerPickup(
+  bookingId,
+  { actualItems, scaleProofPhoto, deductionPhotos = [] }
+) {
   const formData = new FormData();
   formData.append('actualItems', JSON.stringify(actualItems));
   if (scaleProofPhoto) {
     formData.append('scaleProofPhoto', scaleProofPhoto);
   }
+  deductionPhotos.forEach((file) => {
+    formData.append('deductionPhotos', file);
+  });
+
   const res = await request(`/partner/pickups/${encodeURIComponent(bookingId)}/submit`, {
     method: 'POST',
     body: formData,
   });
-  return normalizeBooking(res?.data?.booking || res?.data);
+
+  const payload = res?.data || res;
+  return {
+    booking: normalizeBooking(payload?.booking || payload),
+    settlement: payload?.settlement || null,
+    adminQRCode: payload?.adminQRCode || null,
+  };
 }
 
-// --- QR Code Management (#15) ---
+
+
+// --- QR Code Management ---
 export async function fetchQrCodes() {
   const res = await request('/qr-codes');
   return res?.data?.qrCodes || res?.data || [];

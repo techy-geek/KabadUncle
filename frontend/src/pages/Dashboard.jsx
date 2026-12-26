@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import {
   Calendar,
@@ -13,10 +13,13 @@ import {
   CalendarClock,
   AlertCircle,
   X,
+  Eye,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import {
   fetchMyBookings,
+  fetchMySummary,
+  fetchBookingById,
   cancelBooking,
   rescheduleBooking,
   isWithinTwoHourCutoff,
@@ -29,18 +32,36 @@ const TIME_SLOTS = [
   '4:00 PM - 7:00 PM',
 ];
 
-const MODIFIABLE_STATUSES = ['Pending', 'Pending Verification', 'Confirmed', 'Assigned'];
-const ACTIVE_STATUSES = ['Pending', 'Pending Verification', 'Confirmed', 'Assigned', 'Picked Up'];
+const MODIFIABLE_STATUSES = [
+  'Pending',
+  'Pending Verification',
+  'Confirmed',
+  'Reschedule Required',
+  'Assigned',
+];
 
 export default function Dashboard() {
   const { user } = useAuth();
   const location = useLocation();
   const newBookingId = location.state?.newBookingId;
 
+  const [view, setView] = useState('active'); // 'active' | 'history'
   const [bookings, setBookings] = useState([]);
+  const [summary, setSummary] = useState({
+    activePickups: 0,
+    completedPickups: 0,
+    totalMoneyEarned: 0,
+    totalKgRecycled: 0,
+    estimatedCo2SavedKg: 0,
+  });
   const [loading, setLoading] = useState(true);
   const [selectedReceipt, setSelectedReceipt] = useState(null);
 
+  // Single-booking detail modal
+  const [detailBooking, setDetailBooking] = useState(null);
+  const [loadingDetail, setLoadingDetail] = useState(false);
+
+  // Action feedback & modals
   const [feedback, setFeedback] = useState(null);
   const [cancelTarget, setCancelTarget] = useState(null);
   const [rescheduleTarget, setRescheduleTarget] = useState(null);
@@ -48,27 +69,53 @@ export default function Dashboard() {
   const [newSlot, setNewSlot] = useState(TIME_SLOTS[0]);
   const [actionLoading, setActionLoading] = useState(false);
 
-  useEffect(() => {
-    let active = true;
-    fetchMyBookings()
-      .then((data) => {
-        if (active) setBookings(Array.isArray(data) ? data : []);
-      })
-      .catch((err) => {
-        if (active) {
-          setFeedback({
-            type: 'error',
-            text: err.response?.data?.message || err.message || 'Failed to load pickups.',
-          });
-        }
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
+  const loadSummary = useCallback(async () => {
+    try {
+      const data = await fetchMySummary();
+      if (data) setSummary(data);
+    } catch (err) {
+      console.error('Failed to load summary:', err);
+    }
   }, []);
+
+  const loadBookings = useCallback(async (targetView) => {
+    setLoading(true);
+    try {
+      const data = await fetchMyBookings(targetView);
+      setBookings(Array.isArray(data) ? data : []);
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        text: err.response?.data?.message || err.message || 'Failed to load pickups.',
+      });
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadSummary();
+  }, [loadSummary]);
+
+  useEffect(() => {
+    loadBookings(view);
+  }, [view, loadBookings]);
+
+  const handleViewDetails = async (bookingId) => {
+    setFeedback(null);
+    setLoadingDetail(true);
+    try {
+      const full = await fetchBookingById(bookingId);
+      setDetailBooking(full);
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        text: err.response?.data?.message || err.message || 'Could not fetch booking details.',
+      });
+    } finally {
+      setLoadingDetail(false);
+    }
+  };
 
   const openRescheduleModal = (booking) => {
     setFeedback(null);
@@ -83,22 +130,13 @@ export default function Dashboard() {
     setActionLoading(true);
     setFeedback(null);
     try {
-      const updated = await rescheduleBooking(rescheduleTarget.id, {
-        date: newDate,
-        slot: newSlot,
-      });
-      setBookings((prev) =>
-        prev.map((b) =>
-          b.id === rescheduleTarget.id
-            ? updated || { ...b, date: newDate, slot: newSlot }
-            : b
-        )
-      );
+      await rescheduleBooking(rescheduleTarget.id, { date: newDate, slot: newSlot });
       setFeedback({
         type: 'success',
         text: `Pickup ${rescheduleTarget.id} rescheduled to ${newDate} (${newSlot}).`,
       });
       setRescheduleTarget(null);
+      await Promise.all([loadBookings(view), loadSummary()]);
     } catch (err) {
       setFeedback({
         type: 'error',
@@ -114,14 +152,10 @@ export default function Dashboard() {
     setActionLoading(true);
     setFeedback(null);
     try {
-      const updated = await cancelBooking(cancelTarget.id);
-      setBookings((prev) =>
-        prev.map((b) =>
-          b.id === cancelTarget.id ? updated || { ...b, status: 'Cancelled' } : b
-        )
-      );
+      await cancelBooking(cancelTarget.id);
       setFeedback({ type: 'success', text: `Pickup ${cancelTarget.id} has been cancelled.` });
       setCancelTarget(null);
+      await Promise.all([loadBookings(view), loadSummary()]);
     } catch (err) {
       setFeedback({
         type: 'error',
@@ -133,25 +167,13 @@ export default function Dashboard() {
     }
   };
 
-  const completedBookings = bookings.filter((b) => b.status === 'Completed');
-  const activeCount = bookings.filter((b) => ACTIVE_STATUSES.includes(b.status)).length;
-  const totalEarnings = completedBookings.reduce(
-    (sum, b) => sum + Number(b.netAmount ?? b.finalPayout ?? 0),
-    0
-  );
-  const totalWeightKg = completedBookings.reduce(
-    (sum, b) => sum + Number(b.measuredWeight || 0),
-    0
-  );
-  const co2SavedKg = (totalWeightKg * 1.8).toFixed(1);
-
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-ink">Welcome, {user?.name || 'Customer'}</h1>
           <p className="text-sm text-ink-muted">
-            Track your scheduled pickups, payouts, and recycling impact.
+            Track your active pickups, history, payouts, and recycling impact.
           </p>
         </div>
         <Link
@@ -166,8 +188,8 @@ export default function Dashboard() {
         <div className="p-4 rounded-card bg-brand-50 border border-brand-100 flex items-center gap-2.5 text-sm text-brand-700">
           <CheckCircle2 className="w-5 h-5 shrink-0" />
           <span>
-            Pickup <strong>{newBookingId}</strong> created! We&apos;ll verify and assign a partner
-            shortly.
+            Pickup <strong>{newBookingId}</strong> confirmed! We&apos;ll verify and assign a
+            partner shortly.
           </span>
         </div>
       )}
@@ -194,49 +216,90 @@ export default function Dashboard() {
         </div>
       )}
 
-      {/* KPIs */}
+      {/* Day 8: Server-Aggregated Summary KPIs */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-surface border border-border-subtle rounded-card p-4 shadow-xs">
           <p className="text-xs text-ink-muted flex items-center gap-1">
-            <IndianRupee className="w-3.5 h-3.5 text-brand-600" /> Total Earnings
+            <IndianRupee className="w-3.5 h-3.5 text-brand-600" /> Total Money Earned
           </p>
-          <p className="mt-1 text-2xl font-bold text-brand-700">₹{totalEarnings}</p>
+          <p className="mt-1 text-2xl font-bold text-brand-700">
+            ₹{Number(summary.totalMoneyEarned || 0)}
+          </p>
         </div>
         <div className="bg-surface border border-border-subtle rounded-card p-4 shadow-xs">
           <p className="text-xs text-ink-muted flex items-center gap-1">
             <Scale className="w-3.5 h-3.5 text-brand-600" /> Scrap Recycled
           </p>
-          <p className="mt-1 text-2xl font-bold text-ink">{totalWeightKg.toFixed(1)} kg</p>
+          <p className="mt-1 text-2xl font-bold text-ink">
+            {Number(summary.totalKgRecycled || 0).toFixed(1)} kg
+          </p>
         </div>
         <div className="bg-surface border border-border-subtle rounded-card p-4 shadow-xs">
           <p className="text-xs text-ink-muted flex items-center gap-1">
             <Leaf className="w-3.5 h-3.5 text-brand-600" /> Est. CO₂ Saved
           </p>
-          <p className="mt-1 text-2xl font-bold text-brand-600">{co2SavedKg} kg</p>
+          <p className="mt-1 text-2xl font-bold text-brand-600">
+            {Number(summary.estimatedCo2SavedKg || 0).toFixed(1)} kg
+          </p>
         </div>
         <div className="bg-surface border border-border-subtle rounded-card p-4 shadow-xs">
-          <p className="text-xs text-ink-muted">Active Pickups</p>
-          <p className="mt-1 text-2xl font-bold text-ink">{activeCount}</p>
+          <p className="text-xs text-ink-muted">Pickups (Active / Done)</p>
+          <p className="mt-1 text-2xl font-bold text-ink">
+            {summary.activePickups || 0}{' '}
+            <span className="text-sm font-normal text-ink-muted">
+              / {summary.completedPickups || 0}
+            </span>
+          </p>
         </div>
       </div>
 
-      {/* Bookings List */}
+      {/* Active / History Tabs */}
       <div className="space-y-3">
-        <h2 className="text-lg font-bold text-ink">Your Pickups</h2>
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-lg font-bold text-ink">Your Pickups</h2>
+          <div className="inline-flex p-1 rounded-btn bg-surface border border-border-subtle">
+            <button
+              onClick={() => setView('active')}
+              className={`px-3 py-1.5 rounded-btn text-xs font-medium cursor-pointer transition-colors ${
+                view === 'active'
+                  ? 'bg-brand-600 text-white'
+                  : 'text-ink-muted hover:text-ink'
+              }`}
+            >
+              Active ({summary.activePickups || 0})
+            </button>
+            <button
+              onClick={() => setView('history')}
+              className={`px-3 py-1.5 rounded-btn text-xs font-medium cursor-pointer transition-colors ${
+                view === 'history'
+                  ? 'bg-brand-600 text-white'
+                  : 'text-ink-muted hover:text-ink'
+              }`}
+            >
+              History ({summary.completedPickups || 0})
+            </button>
+          </div>
+        </div>
 
         {loading ? (
           <div className="bg-surface border border-border-subtle rounded-card p-8 text-center text-sm text-ink-muted">
-            Loading pickups...
+            Loading {view} pickups...
           </div>
         ) : bookings.length === 0 ? (
           <div className="bg-surface border border-border-subtle rounded-card p-8 text-center">
-            <p className="text-sm text-ink-muted">You haven&apos;t scheduled any pickups yet.</p>
-            <Link
-              to="/book"
-              className="mt-3 inline-block text-sm font-semibold text-brand-600 hover:underline"
-            >
-              Schedule your first doorstep pickup →
-            </Link>
+            <p className="text-sm text-ink-muted">
+              {view === 'active'
+                ? 'You have no active pickups scheduled right now.'
+                : 'No completed or cancelled pickups in your history yet.'}
+            </p>
+            {view === 'active' && (
+              <Link
+                to="/book"
+                className="mt-3 inline-block text-sm font-semibold text-brand-600 hover:underline"
+              >
+                Schedule a doorstep pickup →
+              </Link>
+            )}
           </div>
         ) : (
           bookings.map((b) => {
@@ -255,7 +318,9 @@ export default function Dashboard() {
                       className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
                         b.status === 'Cancelled'
                           ? 'bg-red-50 text-status-cancelled border border-red-200'
-                          : 'bg-brand-50 text-brand-700 border border-brand-100'
+                          : b.status === 'Reschedule Required'
+                            ? 'bg-amber-50 text-amber-700 border border-amber-200'
+                            : 'bg-brand-50 text-brand-700 border border-brand-100'
                       }`}
                     >
                       {b.status}
@@ -279,19 +344,6 @@ export default function Dashboard() {
                     {b.address}
                   </p>
 
-                  {b.categories?.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5 pt-1">
-                      {b.categories.map((cat, i) => (
-                        <span
-                          key={`${cat}-${i}`}
-                          className="px-2 py-0.5 rounded-btn bg-surface-muted border border-border-subtle text-[11px] text-ink"
-                        >
-                          {cat}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-
                   {lockedByCutoff && (
                     <p className="text-[11px] text-amber-700 font-medium pt-1">
                       Changes locked: within 2 hours of pickup slot.
@@ -300,12 +352,20 @@ export default function Dashboard() {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 self-start sm:self-center">
+                  <button
+                    onClick={() => handleViewDetails(b.id)}
+                    disabled={loadingDetail}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-btn border border-border-subtle text-xs font-medium text-ink hover:bg-surface-muted cursor-pointer"
+                  >
+                    <Eye className="w-3.5 h-3.5 text-brand-600" /> Details
+                  </button>
+
                   {b.status === 'Completed' && (
                     <button
                       onClick={() => setSelectedReceipt(b)}
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-btn bg-brand-50 border border-brand-100 text-xs font-semibold text-brand-700 hover:bg-brand-100 cursor-pointer"
                     >
-                      <FileText className="w-3.5 h-3.5" /> View Receipt
+                      <FileText className="w-3.5 h-3.5" /> Receipt
                     </button>
                   )}
 
@@ -335,6 +395,70 @@ export default function Dashboard() {
         )}
       </div>
 
+      {/* Single Booking Detail Modal (GET /bookings/:bookingId) */}
+      {detailBooking && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-surface border border-border-subtle rounded-card w-full max-w-md p-5 shadow-lg space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-ink">Pickup {detailBooking.id}</h3>
+              <button
+                onClick={() => setDetailBooking(null)}
+                className="p-1 text-ink-muted hover:text-ink cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-2 text-xs">
+              <div className="flex justify-between">
+                <span className="text-ink-muted">Status</span>
+                <span className="font-semibold text-brand-700">{detailBooking.status}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-ink-muted">Date & Slot</span>
+                <span className="font-medium text-ink">
+                  {detailBooking.date} • {detailBooking.slot}
+                </span>
+              </div>
+              <div className="flex justify-between gap-4">
+                <span className="text-ink-muted">Address</span>
+                <span className="font-medium text-ink text-right">{detailBooking.address}</span>
+              </div>
+              {detailBooking.partnerName && (
+                <div className="flex justify-between">
+                  <span className="text-ink-muted">Assigned Partner</span>
+                  <span className="font-medium text-ink">{detailBooking.partnerName}</span>
+                </div>
+              )}
+
+              <div className="pt-2 border-t border-border-subtle space-y-1">
+                <p className="font-semibold text-ink">Items:</p>
+                {(detailBooking.actualItems?.length
+                  ? detailBooking.actualItems
+                  : detailBooking.estimatedItems || []
+                ).map((item, idx) => (
+                  <div key={idx} className="flex justify-between text-ink-muted">
+                    <span>{item.name || item.rateCardId?.name || `Item #${idx + 1}`}</span>
+                    <span>
+                      {item.quantity ?? item.weight ?? 0} {item.unit || item.rateCardId?.unit || 'kg'}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex justify-end">
+              <button
+                onClick={() => setDetailBooking(null)}
+                className="px-4 py-2 rounded-btn bg-brand-600 text-white text-xs font-semibold hover:bg-brand-700 cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Reschedule Modal */}
       {rescheduleTarget && (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
@@ -343,9 +467,7 @@ export default function Dashboard() {
             className="bg-surface border border-border-subtle rounded-card w-full max-w-md p-5 shadow-lg space-y-4"
           >
             <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold text-ink">
-                Reschedule {rescheduleTarget.id}
-              </h3>
+              <h3 className="text-base font-bold text-ink">Reschedule {rescheduleTarget.id}</h3>
               <button
                 type="button"
                 onClick={() => setRescheduleTarget(null)}
@@ -409,8 +531,7 @@ export default function Dashboard() {
           <div className="bg-surface border border-border-subtle rounded-card w-full max-w-sm p-5 shadow-lg space-y-4">
             <h3 className="text-base font-bold text-ink">Cancel Pickup {cancelTarget.id}?</h3>
             <p className="text-xs text-ink-muted">
-              This will release your {cancelTarget.date} ({cancelTarget.slot}) slot. You can book a
-              new pickup anytime.
+              This will release your {cancelTarget.date} ({cancelTarget.slot}) slot.
             </p>
             <div className="flex justify-end gap-2">
               <button
@@ -438,4 +559,4 @@ export default function Dashboard() {
       />
     </div>
   );
-} 
+}

@@ -98,9 +98,8 @@ export const toggleBlockUser = asyncHandler(async (req, res) => {
   await user.save();
   res.status(200).json(new ApiResponse(200, user, `User ${user.isBlocked ? 'blocked' : 'unblocked'}`));
 });
-
 export const getAnalytics = asyncHandler(async (_req, res) => {
-  const [statusCounts, financialSummary, zoneDemand] = await Promise.all([
+  const [statusCounts, financialSummary, zoneDemand, dailyPickups, kgByCategory] = await Promise.all([
     Booking.aggregate([{ $group: { _id: '$status', count: { $sum: 1 } } }]),
     Booking.aggregate([
       { $match: { status: 'Completed' } },
@@ -133,7 +132,36 @@ export const getAnalytics = asyncHandler(async (_req, res) => {
         },
       },
     ]),
+    Booking.aggregate([
+      { $match: { status: { $ne: 'Cancelled' } } },
+      {
+        $group: {
+          _id: { $dateToString: { format: '%Y-%m-%d', date: '$slotDate' } },
+          totalPickups: { $sum: 1 },
+          completedPickups: {
+            $sum: { $cond: [{ $eq: ['$status', 'Completed'] }, 1, 0] },
+          },
+        },
+      },
+      { $sort: { _id: 1 } },
+    ]),
+    Booking.aggregate([
+      { $match: { status: 'Completed' } },
+      { $unwind: { path: '$actualItems', preserveNullAndEmptyArrays: false } },
+      { $match: { 'actualItems.unit': 'kg' } },
+      {
+        $group: {
+          _id: '$actualItems.category',
+          totalKg: { $sum: '$actualItems.quantity' },
+        },
+      },
+      { $sort: { totalKg: -1 } },
+    ]),
   ]);
+
+  const totalKgCollected = Number(
+    kgByCategory.reduce((sum, item) => sum + (item.totalKg || 0), 0).toFixed(2)
+  );
 
   res.status(200).json(
     new ApiResponse(
@@ -146,6 +174,9 @@ export const getAnalytics = asyncHandler(async (_req, res) => {
           totalDoorstepFees: 0,
           totalNetAmount: 0,
         },
+        totalKgCollected,
+        kgByCategory,
+        dailyPickups,
         zoneDemand,
       },
       'Analytics fetched'

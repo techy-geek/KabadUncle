@@ -7,6 +7,7 @@ import Home from './pages/Home';
 import RateCard from './pages/RateCard';
 import BookPickup from './pages/BookPickup';
 import Dashboard from './pages/Dashboard';
+import LocalSeoPage from './pages/LocalSeoPage';
 
 import PartnerDashboard from './pages/PartnerDashboard';
 import AdminDashboard from './pages/AdminDashboard';

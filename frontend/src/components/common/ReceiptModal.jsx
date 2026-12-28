@@ -1,130 +1,251 @@
-import { X, Printer, CheckCircle2, Recycle } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import {
+  X,
+  Printer,
+  BadgeCheck,
+  AlertCircle,
+  Loader2,
+  Calendar,
+  MapPin,
+  Receipt,
+} from 'lucide-react';
+import { fetchBookingReceipt } from '../../lib/api';
 
 export default function ReceiptModal({ booking, userName, onClose }) {
+  const [receipt, setReceipt] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!booking?.id) return;
+    let active = true;
+    setLoading(true);
+    setError('');
+    setReceipt(null);
+
+    fetchBookingReceipt(booking.id)
+      .then((data) => {
+        if (active) setReceipt(data);
+      })
+      .catch((err) => {
+        if (active) {
+          setError(
+            err.response?.data?.message ||
+              err.message ||
+              'Receipt is only available for Admin-verified completed bookings.'
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [booking?.id]);
+
   if (!booking) return null;
 
-  const handlePrint = () => {
-    const win = window.open('', '_blank', 'width=640,height=780');
-    if (!win) {
-      window.print();
-      return;
-    }
-
-    const completedDate = booking.completedAt
-      ? new Date(booking.completedAt).toLocaleString('en-IN')
-      : booking.date;
-
-    win.document.write(`
-      <!doctype html>
-      <html>
-        <head>
-          <title>Receipt - ${booking.id}</title>
-          <style>
-            body { font-family: system-ui, sans-serif; padding: 32px; color: #111827; max-width: 520px; margin: 0 auto; }
-            .header { border-bottom: 2px solid #059669; padding-bottom: 12px; margin-bottom: 20px; }
-            .brand { font-size: 20px; font-weight: 700; color: #047857; margin: 0; }
-            .sub { font-size: 12px; color: #6b7280; margin: 4px 0 0; }
-            .row { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid #e5e7eb; font-size: 14px; }
-            .label { color: #6b7280; }
-            .value { font-weight: 600; text-align: right; }
-            .total { display: flex; justify-content: space-between; margin-top: 16px; padding: 14px; background: #ecfdf5; border-radius: 8px; font-size: 18px; font-weight: 700; color: #047857; }
-            .footer { margin-top: 28px; font-size: 11px; color: #6b7280; text-align: center; }
-          </style>
-        </head>
-        <body>
-          <div class="header">
-            <p class="brand">Scrapwale Bhaiya</p>
-            <p class="sub">Official Digital Pickup Receipt • Calibrated Weighing</p>
-          </div>
-          <div class="row"><span class="label">Receipt / Order ID</span><span class="value">${booking.id}</span></div>
-          <div class="row"><span class="label">Customer</span><span class="value">${userName || 'Customer'}</span></div>
-          <div class="row"><span class="label">Completed On</span><span class="value">${completedDate}</span></div>
-          <div class="row"><span class="label">Location</span><span class="value">${booking.zone}, ${booking.city}</span></div>
-          <div class="row"><span class="label">Categories</span><span class="value">${booking.categories.join(', ')}</span></div>
-          <div class="row"><span class="label">Measured Weight</span><span class="value">${booking.measuredWeight || 0} kg</span></div>
-          <div class="row"><span class="label">Partner</span><span class="value">${booking.partnerName || 'Verified Partner'}</span></div>
-          <div class="total"><span>Total Paid (UPI / Cash)</span><span>₹${booking.finalPayout || 0}</span></div>
-          <p class="footer">Thank you for recycling responsibly with Scrapwale Bhaiya.</p>
-          <script>window.onload = () => { window.print(); };</script>
-        </body>
-      </html>
-    `);
-    win.document.close();
-  };
+  const items = receipt?.actualItems || receipt?.items || booking.actualItems || [];
+  const gross = receipt?.grossAmount ?? booking.grossAmount ?? 0;
+  const deductions = receipt?.totalDeductions ?? 0;
+  const doorstepFee = receipt?.doorstepFee ?? 0;
+  const net = receipt?.netAmount ?? booking.netAmount ?? booking.finalPayout ?? 0;
+  const paymentMode = receipt?.paymentMode || booking.paymentMode || '—';
+  const paymentRefId = receipt?.paymentRefId || booking.paymentRefId || '—';
+  const scalePhoto = receipt?.scaleProofPhoto || booking.scaleProofPhoto || '';
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-      <div className="bg-surface border border-border-subtle rounded-card w-full max-w-md shadow-lg overflow-hidden">
-        <div className="p-5 border-b border-border-subtle flex items-center justify-between bg-brand-50">
-          <div className="flex items-center gap-2">
-            <Recycle className="w-5 h-5 text-brand-600" />
-            <div>
-              <h2 className="text-base font-bold text-ink">Digital Pickup Receipt</h2>
-              <p className="text-xs text-brand-700 font-medium">{booking.id}</p>
+    <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4 overflow-y-auto print:static print:bg-white print:p-0">
+      <div className="bg-surface border border-border-subtle rounded-card w-full max-w-lg p-6 shadow-xl space-y-5 my-8 print:shadow-none print:border-0 print:my-0">
+        {/* Header */}
+        <div className="flex items-start justify-between gap-3 border-b border-border-subtle pb-4">
+          <div>
+            <div className="flex items-center gap-2">
+              <Receipt className="w-5 h-5 text-brand-600" />
+              <h2 className="text-lg font-bold text-ink">KabadUncle Digital Receipt</h2>
             </div>
+            <p className="text-xs text-ink-muted mt-0.5">
+              Booking ID: <span className="font-mono font-semibold text-ink">{booking.id}</span>
+            </p>
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 rounded-btn text-ink-muted hover:bg-surface cursor-pointer"
+            className="p-1 text-ink-muted hover:text-ink cursor-pointer print:hidden"
             aria-label="Close receipt"
           >
-            <X className="w-4 h-4" />
+            <X className="w-5 h-5" />
           </button>
         </div>
 
-        <div className="p-5 space-y-3 text-sm">
-          <div className="flex items-center gap-1.5 text-xs font-semibold text-brand-700 bg-brand-50 border border-brand-100 px-3 py-1.5 rounded-btn w-fit">
-            <CheckCircle2 className="w-4 h-4" /> Paid & Verified
+        {loading ? (
+          <div className="py-10 text-center text-xs text-ink-muted flex items-center justify-center gap-2">
+            <Loader2 className="w-4 h-4 animate-spin text-brand-600" /> Loading verified receipt...
           </div>
-
-          <div className="divide-y divide-border-subtle text-xs">
-            <div className="py-2 flex justify-between gap-4">
-              <span className="text-ink-muted">Customer</span>
-              <span className="font-medium text-ink">{userName || 'Customer'}</span>
-            </div>
-            <div className="py-2 flex justify-between gap-4">
-              <span className="text-ink-muted">Pickup Date</span>
-              <span className="font-medium text-ink">
-                {booking.date} ({booking.slot})
+        ) : error ? (
+          <div className="p-4 rounded-btn bg-red-50 border border-red-200 text-xs text-status-cancelled flex items-start gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            <span>{error}</span>
+          </div>
+        ) : (
+          <div className="space-y-4 text-xs">
+            {/* Admin Verified Badge */}
+            <div className="flex items-center justify-between p-3 rounded-btn bg-brand-50 border border-brand-100">
+              <span className="inline-flex items-center gap-1.5 font-bold text-brand-700">
+                <BadgeCheck className="w-4 h-4" /> Admin-Verified Completed Pickup
+              </span>
+              <span className="text-brand-700 font-medium">
+                {receipt?.completedAt
+                  ? new Date(receipt.completedAt).toLocaleDateString('en-IN')
+                  : booking.date}
               </span>
             </div>
-            <div className="py-2 flex justify-between gap-4">
-              <span className="text-ink-muted">Location</span>
-              <span className="font-medium text-ink text-right">
-                {booking.zone}, {booking.city}
-              </span>
+
+            {/* Customer & Pickup Metadata */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 p-3 rounded-btn bg-surface-muted border border-border-subtle">
+              <div>
+                <p className="text-ink-muted">Customer</p>
+                <p className="font-semibold text-ink">
+                  {receipt?.customerName || booking.customerName || userName || 'Customer'}
+                </p>
+              </div>
+              <div>
+                <p className="text-ink-muted flex items-center gap-1">
+                  <Calendar className="w-3 h-3" /> Pickup Slot
+                </p>
+                <p className="font-medium text-ink">
+                  {booking.date} • {booking.slot}
+                </p>
+              </div>
+              <div className="sm:col-span-2">
+                <p className="text-ink-muted flex items-center gap-1">
+                  <MapPin className="w-3 h-3" /> Address
+                </p>
+                <p className="font-medium text-ink">
+                  {receipt?.address || booking.address}
+                </p>
+              </div>
             </div>
-            <div className="py-2 flex justify-between gap-4">
-              <span className="text-ink-muted">Categories</span>
-              <span className="font-medium text-ink text-right">
-                {booking.categories.join(', ')}
-              </span>
+
+            {/* Itemized Breakdown Table */}
+            <div className="border border-border-subtle rounded-btn overflow-hidden">
+              <table className="w-full text-left">
+                <thead className="bg-surface-muted text-[11px] text-ink-muted uppercase border-b border-border-subtle">
+                  <tr>
+                    <th className="px-3 py-2">Item</th>
+                    <th className="px-3 py-2 text-right">Qty</th>
+                    <th className="px-3 py-2 text-right">Rate</th>
+                    <th className="px-3 py-2 text-right">Amount</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border-subtle">
+                  {items.map((item, idx) => {
+                    const name = item.name || item.rateCardId?.name || `Item #${idx + 1}`;
+                    const unit = item.unit || item.rateCardId?.unit || 'kg';
+                    const qty = Number(item.quantity ?? item.weight ?? 0);
+                    const rate = Number(item.unitPrice ?? item.rate ?? item.rateCardId?.price ?? 0);
+                    const ded = Number(item.deductionAmount || 0);
+                    const lineTotal = item.lineTotal ?? Math.max(0, qty * rate - ded);
+
+                    return (
+                      <tr key={idx}>
+                        <td className="px-3 py-2 font-medium text-ink">
+                          {name}
+                          {ded > 0 && (
+                            <p className="text-[10px] text-status-cancelled">
+                              Deduction: -₹{ded}
+                              {item.deductionReason ? ` (${item.deductionReason})` : ''}
+                            </p>
+                          )}
+                        </td>
+                        <td className="px-3 py-2 text-right text-ink-muted">
+                          {qty} {unit}
+                        </td>
+                        <td className="px-3 py-2 text-right text-ink-muted">₹{rate}</td>
+                        <td className="px-3 py-2 text-right font-semibold text-ink">
+                          ₹{lineTotal}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
-            <div className="py-2 flex justify-between gap-4">
-              <span className="text-ink-muted">Measured Weight</span>
-              <span className="font-semibold text-ink">{booking.measuredWeight || 0} kg</span>
+
+            {/* Settlement Math */}
+            <div className="p-3.5 rounded-btn bg-surface-muted border border-border-subtle space-y-1.5">
+              <div className="flex justify-between">
+                <span className="text-ink-muted">Gross Scrap Value</span>
+                <span className="font-medium text-ink">₹{gross}</span>
+              </div>
+              {deductions > 0 && (
+                <div className="flex justify-between">
+                  <span className="text-ink-muted">Total Deductions</span>
+                  <span className="font-medium text-status-cancelled">-₹{deductions}</span>
+                </div>
+              )}
+              {doorstepFee > 0 && (
+                <div className="flex justify-between">
+                  <span className="text-ink-muted">Doorstep Convenience Fee</span>
+                  <span className="font-medium text-ink">-₹{doorstepFee}</span>
+                </div>
+              )}
+              <div className="pt-2 border-t border-border-subtle flex justify-between text-sm font-bold">
+                <span className="text-ink">Net Settled Amount</span>
+                <span className={net < 0 ? 'text-amber-700' : 'text-brand-700'}>
+                  {net < 0 ? `-₹${Math.abs(net)} (Paid via AdminQR)` : `₹${net}`}
+                </span>
+              </div>
+            </div>
+
+            {/* Payment Reference & Scale Proof */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 rounded-btn border border-border-subtle">
+              <div className="space-y-1">
+                <p className="text-ink-muted">
+                  Payment Mode: <strong className="text-ink">{paymentMode}</strong>
+                </p>
+                <p className="text-ink-muted">
+                  Reference / UTR: <strong className="font-mono text-ink">{paymentRefId}</strong>
+                </p>
+              </div>
+              {scalePhoto && (
+                <a
+                  href={scalePhoto}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-2 shrink-0"
+                >
+                  <img
+                    src={scalePhoto}
+                    alt="Digital scale proof"
+                    className="w-16 h-16 object-cover rounded-btn border border-border-subtle"
+                  />
+                  <span className="text-[11px] font-medium text-brand-700 underline print:hidden">
+                    Scale Proof
+                  </span>
+                </a>
+              )}
             </div>
           </div>
+        )}
 
-          <div className="p-3.5 rounded-btn bg-brand-50 border border-brand-100 flex items-center justify-between">
-            <span className="text-xs font-semibold text-brand-700">Total Payout</span>
-            <span className="text-xl font-bold text-brand-700">₹{booking.finalPayout || 0}</span>
-          </div>
-        </div>
-
-        <div className="p-4 border-t border-border-subtle flex items-center justify-end gap-2 bg-surface-muted">
+        {/* Footer Actions */}
+        <div className="flex justify-end gap-2 pt-2 border-t border-border-subtle print:hidden">
           <button
             onClick={onClose}
-            className="px-3.5 py-2 rounded-btn border border-border-subtle bg-surface text-xs font-medium text-ink hover:bg-surface-muted cursor-pointer"
+            className="px-4 py-2 rounded-btn border border-border-subtle text-xs font-medium text-ink cursor-pointer"
           >
             Close
           </button>
-          <button
-            onClick={handlePrint}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-btn bg-brand-600 text-white text-xs font-semibold hover:bg-brand-700 cursor-pointer"
-          >
-            <Printer className="w-3.5 h-3.5" /> Print / Save PDF
-          </button>
+          {!loading && !error && (
+            <button
+              onClick={() => window.print()}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-btn bg-brand-600 text-white text-xs font-semibold hover:bg-brand-700 cursor-pointer"
+            >
+              <Printer className="w-3.5 h-3.5" /> Print / Save PDF
+            </button>
+          )}
         </div>
       </div>
     </div>

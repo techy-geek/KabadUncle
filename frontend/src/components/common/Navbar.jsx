@@ -10,6 +10,7 @@ export function Navbar() {
   const { user, logout } = useAuth();
 
   const changeLanguage = (lang) => {
+    localStorage.setItem('preferredLanguage', lang);
     localStorage.setItem('lang', lang);
     i18n.changeLanguage(lang);
   };
@@ -19,21 +20,33 @@ export function Navbar() {
       <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3">
         <Link to="/" className="flex items-center gap-2 font-bold text-emerald-700">
           <Recycle className="h-6 w-6" />
-          <span>{t('brand')}</span>
+          <span>{t('brand', 'KabadUncle')}</span>
         </Link>
 
         <nav className="hidden items-center gap-5 text-sm font-medium text-slate-700 md:flex">
-          <Link to="/" className="hover:text-emerald-700">{t('nav.home')}</Link>
-          <Link to="/rates" className="hover:text-emerald-700">{t('nav.rateCard')}</Link>
-          <Link to="/book" className="hover:text-emerald-700">{t('nav.bookPickup')}</Link>
+          <Link to="/" className="hover:text-emerald-700">
+            {t('nav.home', 'Home')}
+          </Link>
+          <Link to="/rates" className="hover:text-emerald-700">
+            {t('nav.rateCard', t('nav.rates', 'Rate Card'))}
+          </Link>
+          <Link to="/book" className="hover:text-emerald-700">
+            {t('nav.bookPickup', t('nav.book', 'Book Pickup'))}
+          </Link>
           {user?.role === 'customer' && (
-            <Link to="/dashboard" className="hover:text-emerald-700">{t('nav.dashboard')}</Link>
+            <Link to="/dashboard" className="hover:text-emerald-700">
+              {t('nav.dashboard', 'Dashboard')}
+            </Link>
           )}
           {user?.role === 'partner' && (
-            <Link to="/partner" className="hover:text-emerald-700">{t('nav.partnerPortal')}</Link>
+            <Link to="/partner" className="hover:text-emerald-700">
+              {t('nav.partnerPortal', 'Partner Portal')}
+            </Link>
           )}
           {user?.role === 'admin' && (
-            <Link to="/admin" className="hover:text-emerald-700">{t('nav.admin')}</Link>
+            <Link to="/admin" className="hover:text-emerald-700">
+              {t('nav.admin', 'Admin')}
+            </Link>
           )}
         </nav>
 
@@ -64,16 +77,16 @@ export function Navbar() {
           {user ? (
             <button
               onClick={logout}
-              className="rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-200"
+              className="rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-200 cursor-pointer"
             >
-              Logout
+              {t('nav.logout', 'Logout')}
             </button>
           ) : (
             <Link
               to="/login"
               className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
             >
-              {t('nav.login')}
+              {t('nav.login', 'Login')}
             </Link>
           )}
         </div>

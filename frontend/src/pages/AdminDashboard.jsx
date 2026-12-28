@@ -1143,18 +1143,26 @@ export default function AdminDashboard() {
                 >
                   <option value="UPI">UPI</option>
                   <option value="Cash">Cash</option>
+                  <option value="AdminQR">AdminQR (Customer Paid)</option>
                 </select>
               </div>
               <div>
                 <label className="block text-xs font-semibold text-ink mb-1">
-                  Payment Reference / UTR ID
+                  Payment Reference / UTR ID{' '}
+                  {paymentMode === 'Cash' && (
+                    <span className="font-normal text-ink-muted">(Optional)</span>
+                  )}
                 </label>
                 <input
                   type="text"
-                  required={paymentMode === 'UPI'}
+                  required={paymentMode === 'UPI' || paymentMode === 'AdminQR'}
                   value={paymentRefId}
                   onChange={(e) => setPaymentRefId(e.target.value)}
-                  placeholder={paymentMode === 'UPI' ? 'e.g. UTR432198765432' : 'Cash receipt note'}
+                  placeholder={
+                    paymentMode === 'Cash'
+                      ? 'Cash receipt note (optional)'
+                      : 'e.g. UTR432198765432'
+                  }
                   className="w-full px-3 py-2 text-sm bg-surface-muted border border-border-subtle rounded-btn outline-none"
                 />
               </div>

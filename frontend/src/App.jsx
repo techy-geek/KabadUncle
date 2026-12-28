@@ -59,6 +59,10 @@ export default function App() {
   }
 />
 
+<Route path="/scrap-pickup-bharalumukh" element={<LocalSeoPage locationKey="bharalumukh" />} />
+<Route path="/scrap-pickup-kumarpara" element={<LocalSeoPage locationKey="kumarpara" />} />
+<Route path="/scrap-pickup-patna" element={<LocalSeoPage locationKey="patna" />} />
+
 {/* Admin Operations Panel */}
 <Route
   path="/admin"

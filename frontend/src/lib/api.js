@@ -209,6 +209,11 @@ export async function fetchBookingById(bookingId) {
   return normalizeBooking(res?.data?.booking || res?.data);
 }
 
+export async function fetchBookingReceipt(bookingId) {
+  const res = await request(`/bookings/${encodeURIComponent(bookingId)}/receipt`);
+  return res?.data?.receipt || res?.data || res;
+}
+
 export async function fetchBookings(params = {}) {
   if (params.scope === 'admin') return fetchAdminBookings(params);
   return fetchMyBookings(params.view || 'active');

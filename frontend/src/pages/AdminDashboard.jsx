@@ -46,7 +46,7 @@ const STATUS_FILTERS = [
 ];
 const VERIFY_OUTCOMES = ['Confirmed', 'Reschedule Required', 'Cancelled'];
 const CITIES = ['Guwahati', 'Patna'];
-const RATE_CATEGORIES = ['Paper', 'Plastic', 'Metal', 'E-Waste', 'Large Appliances'];
+const RATE_CATEGORIES = ['Paper', 'Plastic', 'Metals', 'Appliances/E-Waste'];
 
 export default function AdminDashboard() {
   const [activeTab, setActiveTab] = useState('orders'); // 'orders' | 'zones' | 'rates' | 'qr'
@@ -81,8 +81,8 @@ export default function AdminDashboard() {
     name: '',
     category: 'Paper',
     unit: 'kg',
-    price: '',
-    nonWorkingPrice: '',
+    condition: 'standard',
+    fixedPrice: '',
   });
   const [creatingRate, setCreatingRate] = useState(false);
 
@@ -142,7 +142,7 @@ export default function AdminDashboard() {
     if (activeTab !== 'rates') return;
     let active = true;
     setLoadingRates(true);
-    fetchRateCards(rateCity)
+    fetchRateCards(rateCity, { includeUnavailable: true })
       .then((list) => {
         if (active) setRateCards(Array.isArray(list) ? list : []);
       })
@@ -269,7 +269,7 @@ export default function AdminDashboard() {
       });
       setFeedback({
         type: 'success',
-        text: `Zone "${pauseTarget.name}" paused${
+        text: `Zone "${pauseTarget.zoneName || pauseTarget.name}" paused${
           rescheduleToDate ? ` (bookings rescheduled to ${rescheduleToDate})` : ''
         }.`,
       });
@@ -290,7 +290,7 @@ export default function AdminDashboard() {
     setFeedback(null);
     try {
       await pauseZone(zone._id || zone.id, { isPaused: false });
-      setFeedback({ type: 'success', text: `Zone "${zone.name}" resumed.` });
+      setFeedback({ type: 'success', text: `Zone "${zone.zoneName || zone.name}" resumed.` });
       await loadZonesAndPartners();
     } catch (err) {
       setFeedback({
@@ -302,26 +302,23 @@ export default function AdminDashboard() {
 
   const handleCreateRate = async (e) => {
     e.preventDefault();
-    if (!newRate.name.trim() || !newRate.price) return;
+    if (!newRate.name.trim() || !newRate.fixedPrice) return;
     setCreatingRate(true);
     setFeedback(null);
     try {
       const payload = {
         city: rateCity,
-        name: newRate.name.trim(),
+        itemName: { en: newRate.name.trim(), as: '', hi: '', bn: '', bho: '' },
         category: newRate.category,
         unit: newRate.unit,
-        price: Number(newRate.price),
+        condition: newRate.condition,
+        fixedPrice: Number(newRate.fixedPrice),
+        isAvailable: true,
       };
-      if (newRate.category === 'Large Appliances' && newRate.nonWorkingPrice !== '') {
-        payload.workingPrice = Number(newRate.price);
-        payload.nonWorkingPrice = Number(newRate.nonWorkingPrice);
-        payload.isAppliance = true;
-      }
       const created = await createRateCard(payload);
       if (created) setRateCards((prev) => [created, ...prev]);
-      setNewRate({ name: '', category: 'Paper', unit: 'kg', price: '', nonWorkingPrice: '' });
-      setFeedback({ type: 'success', text: `Added "${payload.name}" to ${rateCity} rate card.` });
+      setNewRate({ name: '', category: 'Paper', unit: 'kg', condition: 'standard', fixedPrice: '' });
+      setFeedback({ type: 'success', text: `Added "${payload.itemName.en}" to ${rateCity} rate card.` });
     } catch (err) {
       setFeedback({
         type: 'error',
@@ -334,9 +331,16 @@ export default function AdminDashboard() {
 
   const handleRateFieldChange = (rateId, field, value) => {
     setRateCards((prev) =>
-      prev.map((card) =>
-        (card._id || card.id) === rateId ? { ...card, [field]: value } : card
-      )
+      prev.map((card) => {
+        if ((card._id || card.id) !== rateId) return card;
+        if (field === 'isAvailable') {
+          return { ...card, isAvailable: value, outOfService: !value };
+        }
+        if (field === 'fixedPrice') {
+          return { ...card, fixedPrice: value, price: value };
+        }
+        return { ...card, [field]: value };
+      })
     );
   };
 
@@ -346,22 +350,20 @@ export default function AdminDashboard() {
     setFeedback(null);
     try {
       const payload = {
-        price: Number(card.price ?? card.pricePerUnit ?? 0),
-        outOfService: Boolean(card.outOfService),
+        fixedPrice: Number(card.fixedPrice ?? card.price ?? 0),
+        isAvailable: card.isAvailable !== undefined ? Boolean(card.isAvailable) : !card.outOfService,
       };
-      if (card.workingPrice !== undefined) payload.workingPrice = Number(card.workingPrice);
-      if (card.nonWorkingPrice !== undefined) payload.nonWorkingPrice = Number(card.nonWorkingPrice);
       const updated = await updateRateCard(rateId, payload);
       if (updated) {
         setRateCards((prev) =>
           prev.map((c) => ((c._id || c.id) === rateId ? { ...c, ...updated } : c))
         );
       }
-      setFeedback({ type: 'success', text: `Updated rate for ${card.name}.` });
+      setFeedback({ type: 'success', text: `Updated rate for ${card.itemName?.en || card.name}.` });
     } catch (err) {
       setFeedback({
         type: 'error',
-        text: err.response?.data?.message || err.message || `Failed to update ${card.name}.`,
+        text: err.response?.data?.message || err.message || `Failed to update ${card.itemName?.en || card.name}.`,
       });
     } finally {
       setSavingRateId(null);
@@ -432,16 +434,21 @@ export default function AdminDashboard() {
 
   return (
     <div className="space-y-6">
-      {/* Header + 4 Admin Tabs */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      {/* Header + 5 Admin Tabs */}
+      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-ink">Admin Operations Panel</h1>
-          <p className="text-sm text-ink-muted">
+          <p className="text-xs font-bold uppercase tracking-wider text-brand-600">
+            Operations Console
+          </p>
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-ink tracking-tight mt-0.5">
+            Admin Operations Panel
+          </h1>
+          <p className="text-sm text-ink-muted mt-0.5">
             Verify bookings, assign partners, pause zones, edit rates, and manage UPI QRs.
           </p>
         </div>
 
-        <div className="inline-flex flex-wrap p-1 rounded-btn bg-surface border border-border-subtle self-start">
+        <div className="inline-flex flex-wrap p-1 rounded-xl bg-surface border border-border-subtle self-start shadow-xs">
           {[
             { id: 'orders', label: 'Orders', Icon: ClipboardList },
             { id: 'zones', label: 'Zones', Icon: MapPinOff },
@@ -514,15 +521,15 @@ export default function AdminDashboard() {
             >
               <option value="All">All Zones</option>
               {allZones.map((z) => (
-                <option key={z._id || z.id || z.name} value={z._id || z.id}>
+                <option key={z._id || z.id || z.zoneName} value={z._id || z.id}>
                   {z.city ? `${z.city} — ` : ''}
-                  {z.name}
+                  {z.zoneName || z.name}
                 </option>
               ))}
             </select>
           </div>
 
-          <div className="bg-surface border border-border-subtle rounded-card overflow-x-auto shadow-xs">
+          <div className="bg-surface border border-border-subtle rounded-2xl overflow-x-auto shadow-xs">
             <table className="w-full text-left text-sm">
               <thead className="bg-surface-muted border-b border-border-subtle text-xs text-ink-muted uppercase">
                 <tr>
@@ -624,8 +631,11 @@ export default function AdminDashboard() {
             </div>
           ) : (
             allZones.map((z) => {
-              const zid = z._id || z.id || z.name;
+              const zid = z._id || z.id || z.zoneName;
               const paused = Boolean(z.isPaused);
+              const activeDaysText = Array.isArray(z.activeDays)
+                ? z.activeDays.map((d) => d.slice(0, 3)).join(', ')
+                : z.days || '';
               return (
                 <div
                   key={zid}
@@ -633,7 +643,7 @@ export default function AdminDashboard() {
                 >
                   <div>
                     <div className="flex items-center gap-2">
-                      <p className="text-sm font-bold text-ink">{z.name}</p>
+                      <p className="text-sm font-bold text-ink">{z.zoneName || z.name}</p>
                       <span
                         className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
                           paused
@@ -645,7 +655,7 @@ export default function AdminDashboard() {
                       </span>
                     </div>
                     <p className="text-xs text-ink-muted mt-0.5">
-                      {z.city || 'Pilot City'} {z.days ? `• ${z.days}` : ''}
+                      {z.city || 'Pilot City'} {activeDaysText ? `• ${activeDaysText}` : ''}
                     </p>
                   </div>
 
@@ -713,13 +723,16 @@ export default function AdminDashboard() {
               />
               <select
                 value={newRate.category}
-                onChange={(e) =>
+                onChange={(e) => {
+                  const cat = e.target.value;
+                  const isApp = cat === 'Appliances/E-Waste';
                   setNewRate((p) => ({
                     ...p,
-                    category: e.target.value,
-                    unit: e.target.value === 'Large Appliances' ? 'piece' : 'kg',
-                  }))
-                }
+                    category: cat,
+                    unit: isApp ? 'piece' : 'kg',
+                    condition: isApp ? 'working' : 'standard',
+                  }));
+                }}
                 className="px-3 py-1.5 text-xs bg-surface-muted border border-border-subtle rounded-btn outline-none"
               >
                 {RATE_CATEGORIES.map((c) => (
@@ -728,21 +741,22 @@ export default function AdminDashboard() {
                   </option>
                 ))}
               </select>
+              <select
+                value={newRate.condition}
+                onChange={(e) => setNewRate((p) => ({ ...p, condition: e.target.value }))}
+                className="px-3 py-1.5 text-xs bg-surface-muted border border-border-subtle rounded-btn outline-none"
+              >
+                <option value="standard">Standard</option>
+                <option value="working">Working</option>
+                <option value="non-working">Non-Working</option>
+              </select>
               <input
                 type="number"
                 required
                 min="0"
-                placeholder="₹ Price"
-                value={newRate.price}
-                onChange={(e) => setNewRate((p) => ({ ...p, price: e.target.value }))}
-                className="px-3 py-1.5 text-xs bg-surface-muted border border-border-subtle rounded-btn outline-none"
-              />
-              <input
-                type="number"
-                min="0"
-                placeholder="Non-Working ₹ (opt)"
-                value={newRate.nonWorkingPrice}
-                onChange={(e) => setNewRate((p) => ({ ...p, nonWorkingPrice: e.target.value }))}
+                placeholder="₹ Fixed Price"
+                value={newRate.fixedPrice}
+                onChange={(e) => setNewRate((p) => ({ ...p, fixedPrice: e.target.value }))}
                 className="px-3 py-1.5 text-xs bg-surface-muted border border-border-subtle rounded-btn outline-none"
               />
               <button
@@ -764,6 +778,7 @@ export default function AdminDashboard() {
               {rateCards.map((card) => {
                 const rateId = card._id || card.id;
                 const isSaving = savingRateId === rateId;
+                const isAvail = card.isAvailable !== undefined ? Boolean(card.isAvailable) : !card.outOfService;
                 return (
                   <div
                     key={rateId}
@@ -771,20 +786,22 @@ export default function AdminDashboard() {
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div>
-                        <p className="text-sm font-semibold text-ink">{card.name}</p>
+                        <p className="text-sm font-semibold text-ink">
+                          {card.itemName?.en || card.name}
+                        </p>
                         <p className="text-[11px] text-ink-muted">
-                          {card.category} • per {card.unit || 'kg'}
+                          {card.category} • {card.condition || 'standard'} • per {card.unit || 'kg'}
                         </p>
                       </div>
                       <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-ink-muted cursor-pointer">
                         <input
                           type="checkbox"
-                          checked={Boolean(card.outOfService)}
+                          checked={!isAvail}
                           onChange={(e) =>
-                            handleRateFieldChange(rateId, 'outOfService', e.target.checked)
+                            handleRateFieldChange(rateId, 'isAvailable', !e.target.checked)
                           }
                         />
-                        Out of Service
+                        Unavailable
                       </label>
                     </div>
 
@@ -795,27 +812,13 @@ export default function AdminDashboard() {
                           <input
                             type="number"
                             min="0"
-                            value={card.price ?? card.pricePerUnit ?? 0}
+                            value={card.fixedPrice ?? card.price ?? 0}
                             onChange={(e) =>
-                              handleRateFieldChange(rateId, 'price', e.target.value)
+                              handleRateFieldChange(rateId, 'fixedPrice', e.target.value)
                             }
-                            className="ml-1 w-20 px-2 py-1 text-xs font-semibold text-right bg-surface-muted border border-border-subtle rounded-btn text-ink"
+                            className="ml-1 w-24 px-2 py-1 text-xs font-semibold text-right bg-surface-muted border border-border-subtle rounded-btn text-ink"
                           />
                         </label>
-                        {card.nonWorkingPrice !== undefined && (
-                          <label className="text-xs text-ink-muted">
-                            Non-Work ₹
-                            <input
-                              type="number"
-                              min="0"
-                              value={card.nonWorkingPrice}
-                              onChange={(e) =>
-                                handleRateFieldChange(rateId, 'nonWorkingPrice', e.target.value)
-                              }
-                              className="ml-1 w-20 px-2 py-1 text-xs font-semibold text-right bg-surface-muted border border-border-subtle rounded-btn text-ink"
-                            />
-                          </label>
-                        )}
                       </div>
 
                       <button
@@ -861,7 +864,7 @@ export default function AdminDashboard() {
                 required
                 value={newUpiId}
                 onChange={(e) => setNewUpiId(e.target.value)}
-                placeholder="e.g. scrapwalebhaiya@okaxis"
+                placeholder="e.g. kabaduncle@okaxis"
                 className="w-full px-3 py-2 text-sm bg-surface-muted border border-border-subtle rounded-btn outline-none focus:ring-2 focus:ring-brand-500"
               />
             </div>
@@ -1075,7 +1078,7 @@ export default function AdminDashboard() {
             className="bg-surface border border-border-subtle rounded-card w-full max-w-sm p-5 shadow-lg space-y-4"
           >
             <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold text-ink">Pause Zone: {pauseTarget.name}</h3>
+              <h3 className="text-base font-bold text-ink">Pause Zone: {pauseTarget.zoneName || pauseTarget.name}</h3>
               <button
                 type="button"
                 onClick={() => setPauseTarget(null)}

@@ -1,31 +1,44 @@
 import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { MapPin, Calendar, CheckCircle2, ArrowRight, ShieldCheck } from 'lucide-react';
+import {
+  MapPin,
+  Calendar,
+  CheckCircle2,
+  ArrowRight,
+  ShieldCheck,
+  Scale,
+  Zap,
+  Clock,
+} from 'lucide-react';
 
 const LOCATION_CONTENT = {
   bharalumukh: {
     city: 'Guwahati',
     name: 'Bharalumukh, Guwahati',
+    shortName: 'Bharalumukh',
     title: 'Online Scrap Pickup in Bharalumukh, Guwahati | KabadUncle',
     metaDescription:
       'Sell newspapers, plastic, iron, copper, and old ACs from your doorstep in Bharalumukh (781009), Guwahati with digital weighing and instant UPI payment.',
-    pincodes: ['781009', '781005'],
-    schedule: 'Monday – Thursday (10:00 AM - 7:00 PM)',
+    pincodes: ['781009'],
+    schedule: 'Monday – Thursday',
+    windows: '10:00 AM – 1:00 PM & 2:00 PM – 5:00 PM',
     landmarks: 'AT Road, Bharalumukh Police Station, Shantipur, Machkhowa, and Fatasil Ambari',
     highlights: [
       'Same-week doorstep collection across Bharalumukh & Shantipur lanes.',
       'Transparent digital scale weighing with photo proof on every pickup.',
-      'Best buyback prices for Split/Window ACs, refrigerators, and bulk paper.',
+      'Fixed buyback prices for Split/Window ACs, refrigerators, and bulk paper.',
     ],
   },
   kumarpara: {
     city: 'Guwahati',
     name: 'Kumarpara, Guwahati',
+    shortName: 'Kumarpara',
     title: 'Online Scrap Pickup in Kumarpara, Guwahati | KabadUncle',
     metaDescription:
-      'Book verified doorstep kabadiwala service in Kumarpara & Athgaon (781001), Guwahati. Fixed rate card, digital scale proof, and instant UPI payout.',
-    pincodes: ['781001', '781024'],
-    schedule: 'Friday – Saturday (10:00 AM - 7:00 PM)',
+      'Book verified doorstep scrap pickup in Kumarpara & Athgaon (781001), Guwahati. Fixed rate card, digital scale proof, and instant UPI payout.',
+    pincodes: ['781001'],
+    schedule: 'Friday – Saturday',
+    windows: '10:00 AM – 1:00 PM & 2:00 PM – 5:00 PM',
     landmarks: 'Kumarpara Panchali, Athgaon, Fancy Bazar, Panbazar, and Zoo Road',
     highlights: [
       'Dedicated Friday–Saturday pickup fleet for Kumarpara & Athgaon households and shops.',
@@ -35,17 +48,19 @@ const LOCATION_CONTENT = {
   },
   patna: {
     city: 'Patna',
-    name: 'Patna (Boring Road & Kankarbagh)',
-    title: 'Online Scrap Pickup in Patna — Boring Road & Kankarbagh | KabadUncle',
+    name: 'Patna Pilot Zone',
+    shortName: 'Patna',
+    title: 'Online Scrap Pickup in Patna — Pilot Zone | KabadUncle',
     metaDescription:
-      'Schedule online scrap collection in Patna (800001, 800020). Sell paper, metal, e-waste, and appliances at fixed rates with instant UPI or cash payment.',
-    pincodes: ['800001', '800020', '800002', '800025'],
-    schedule: 'Monday – Saturday (10:00 AM - 7:00 PM)',
+      'Schedule online scrap collection in Patna (800001, 800002, 800013). Sell paper, metal, e-waste, and appliances at fixed rates with instant UPI or cash payment.',
+    pincodes: ['800001', '800002', '800013'],
+    schedule: 'Monday – Saturday',
+    windows: '10:00 AM – 1:00 PM & 2:00 PM – 5:00 PM',
     landmarks: 'Boring Road, Fraser Road, Kankarbagh, Hanuman Nagar, and Bailey Road',
     highlights: [
-      'Covers both Boring Road and Kankarbagh residential colonies with scheduled time windows.',
-      'Supports Hindi, Bhojpuri, and English right inside the app.',
-      'Safe appliance dismantling and instant doorstep UPI settlement.',
+      'Dedicated Monday–Saturday collection slots across Patna pilot pincodes.',
+      'Locked city-specific rate card protected from market fluctuations.',
+      'Safe appliance collection and instant doorstep UPI settlement.',
     ],
   },
 };
@@ -65,68 +80,92 @@ export default function LocalSeoPage({ locationKey }) {
   }, [data]);
 
   return (
-    <div className="max-w-3xl mx-auto space-y-6">
-      <div className="bg-surface border border-border-subtle rounded-card p-6 sm:p-8 shadow-xs space-y-4">
-        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-brand-50 border border-brand-100 text-xs font-semibold text-brand-700">
-          <MapPin className="w-3.5 h-3.5" /> Local Doorstep Service • {data.city}
-        </span>
+    <div className="max-w-4xl mx-auto space-y-6">
+      {/* Main Hero Card */}
+      <section className="relative overflow-hidden bg-surface border border-border-subtle rounded-3xl p-6 sm:p-10 shadow-sm space-y-6">
+        <div className="ku-hero-grid absolute inset-0 pointer-events-none opacity-60" />
+        <div className="relative z-10 space-y-5">
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-brand-50 border border-brand-200 text-xs font-semibold text-brand-700">
+            <MapPin className="w-3.5 h-3.5" /> Local Doorstep Service • {data.city}
+          </span>
 
-        <h1 className="text-2xl sm:text-3xl font-bold text-ink">
-          Doorstep Scrap Pickup in {data.name}
-        </h1>
-        <p className="text-sm text-ink-muted">{data.metaDescription}</p>
+          <h1 className="text-3xl sm:text-4xl font-extrabold text-ink tracking-tight leading-tight">
+            Doorstep Scrap Pickup in <span className="text-brand-600">{data.name}</span>
+          </h1>
+          <p className="text-base text-ink-muted max-w-2xl leading-relaxed">
+            {data.metaDescription}
+          </p>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 text-xs">
-          <div className="p-3.5 rounded-btn bg-surface-muted border border-border-subtle">
-            <p className="text-ink-muted font-medium flex items-center gap-1.5">
-              <Calendar className="w-3.5 h-3.5 text-brand-600" /> Active Pickup Days
-            </p>
-            <p className="mt-1 font-semibold text-ink">{data.schedule}</p>
-          </div>
-          <div className="p-3.5 rounded-btn bg-surface-muted border border-border-subtle">
-            <p className="text-ink-muted font-medium flex items-center gap-1.5">
-              <MapPin className="w-3.5 h-3.5 text-brand-600" /> Serviceable Pincodes
-            </p>
-            <p className="mt-1 font-semibold text-ink">{data.pincodes.join(', ')}</p>
+          <div className="flex flex-wrap gap-3 pt-1">
+            <Link
+              to="/book"
+              className="inline-flex items-center gap-2 px-6 py-3 rounded-btn bg-brand-600 text-white text-sm font-semibold hover:bg-brand-700 transition-colors shadow-xs"
+            >
+              Book Pickup in {data.shortName}
+              <ArrowRight className="w-4 h-4" />
+            </Link>
+            <Link
+              to="/rates"
+              className="inline-flex items-center gap-2 px-6 py-3 rounded-btn bg-surface border border-border-strong text-sm font-semibold text-ink hover:bg-surface-muted transition-colors"
+            >
+              Check {data.city} Rate Card
+            </Link>
           </div>
         </div>
+      </section>
 
-        <p className="text-xs text-ink-muted">
-          <strong>Areas covered:</strong> {data.landmarks}.
-        </p>
+      {/* Schedule Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="bg-surface border border-border-subtle rounded-2xl p-5 shadow-xs">
+          <p className="text-xs font-semibold text-ink-muted uppercase tracking-wider flex items-center gap-1.5">
+            <Calendar className="w-3.5 h-3.5 text-brand-600" /> Active Days
+          </p>
+          <p className="mt-2 text-base font-bold text-ink">{data.schedule}</p>
+        </div>
+        <div className="bg-surface border border-border-subtle rounded-2xl p-5 shadow-xs">
+          <p className="text-xs font-semibold text-ink-muted uppercase tracking-wider flex items-center gap-1.5">
+            <Clock className="w-3.5 h-3.5 text-brand-600" /> Slot Windows
+          </p>
+          <p className="mt-2 text-sm font-bold text-ink">{data.windows}</p>
+        </div>
+        <div className="bg-surface border border-border-subtle rounded-2xl p-5 shadow-xs">
+          <p className="text-xs font-semibold text-ink-muted uppercase tracking-wider flex items-center gap-1.5">
+            <MapPin className="w-3.5 h-3.5 text-brand-600" /> Seeded Pincodes
+          </p>
+          <p className="mt-2 text-base font-bold text-ink">{data.pincodes.join(', ')}</p>
+        </div>
+      </div>
 
-        <ul className="space-y-2 pt-2">
+      {/* Highlights Card */}
+      <section className="bg-surface border border-border-subtle rounded-2xl p-6 sm:p-8 shadow-xs space-y-5">
+        <div>
+          <h2 className="text-lg font-bold text-ink">Why Residents Choose KabadUncle</h2>
+          <p className="text-xs text-ink-muted mt-1">
+            Nearby areas covered: {data.landmarks}.
+          </p>
+        </div>
+
+        <ul className="space-y-3">
           {data.highlights.map((h) => (
-            <li key={h} className="flex items-start gap-2 text-sm text-ink">
+            <li key={h} className="flex items-start gap-2.5 text-sm text-ink-secondary">
               <CheckCircle2 className="w-4 h-4 text-brand-600 shrink-0 mt-0.5" />
               <span>{h}</span>
             </li>
           ))}
         </ul>
 
-        <div className="pt-4 flex flex-wrap gap-3">
-          <Link
-            to="/book"
-            className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-btn bg-brand-600 text-white text-sm font-semibold hover:bg-brand-700"
-          >
-            Book Pickup in {data.name.split(',')[0]} <ArrowRight className="w-4 h-4" />
-          </Link>
-          <Link
-            to="/rates"
-            className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-btn border border-border-subtle text-sm font-semibold text-ink hover:bg-surface-muted"
-          >
-            Check {data.city} Rate Card
-          </Link>
+        <div className="pt-4 border-t border-border-subtle grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs font-semibold text-ink-secondary">
+          <span className="flex items-center gap-2">
+            <Scale className="w-4 h-4 text-brand-600" /> Digital Scale Proof
+          </span>
+          <span className="flex items-center gap-2">
+            <Zap className="w-4 h-4 text-brand-600" /> Instant UPI Payout
+          </span>
+          <span className="flex items-center gap-2">
+            <ShieldCheck className="w-4 h-4 text-brand-600" /> Free Pickup ≥ ₹150
+          </span>
         </div>
-      </div>
-
-      <div className="p-4 rounded-card bg-brand-50 border border-brand-100 flex items-center gap-3 text-xs text-brand-700">
-        <ShieldCheck className="w-5 h-5 shrink-0" />
-        <span>
-          Every KabadUncle pickup includes digital weighing, verified partner ID, and an
-          Admin-verified digital receipt.
-        </span>
-      </div>
+      </section>
     </div>
   );
 }

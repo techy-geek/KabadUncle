@@ -86,11 +86,12 @@ export const createBooking = asyncHandler(async (req,res) => {
   const lockedRates = [];
   const normalizedEstimatedItems = estimatedItems.map((item) => {
     const rate = rateMap.get(String(item.rateCardId));
-    if (!rate){
-      const quantity = Number(item.quantity);
-      if(!Number.isFinite(quantity) || quantity <= 0){
-        throw new ApiError(400,'Quantity for ${rate.itemName.en} must be greater than 0');
-      }
+    if (!rate) {
+      throw new ApiError(400, 'Invalid or unavailable scrap item selected');
+    }
+    const quantity = Number(item.quantity);
+    if (!Number.isFinite(quantity) || quantity <= 0) {
+      throw new ApiError(400, `Quantity for ${rate.itemName.en} must be greater than 0`);
     }
 
     lockedRates.push({

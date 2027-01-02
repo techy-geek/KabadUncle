@@ -1,4 +1,3 @@
-import { auth } from './firebase';
 import { SCRAP_RATES, SERVICE_ZONES } from '../data/mockData';
 
 const RAW_BASE = import.meta.env.VITE_API_BASE_URL?.trim().replace(/\/$/, '') || '';
@@ -12,9 +11,57 @@ export const API_V1_BASE = RAW_BASE
 
 export const isLiveApi = Boolean(API_V1_BASE);
 
-async function request(path, options = {}) {
-  const token =
-    localStorage.getItem('accessToken') || (await auth.currentUser?.getIdToken());
+export function getRoleHomePath(role) {
+  const r = String(role || 'customer').toLowerCase();
+  if (r === 'admin') return '/admin';
+  if (r === 'partner') return '/partner';
+  return '/dashboard';
+}
+
+export function wakeUpBackend() {
+  if (!API_V1_BASE) return;
+  fetch(`${API_V1_BASE}/health`, { method: 'GET', cache: 'no-store' }).catch(() => {});
+}
+
+let refreshInFlight = null;
+
+export async function refreshAccessToken() {
+  if (refreshInFlight) return refreshInFlight;
+
+  const refreshToken = localStorage.getItem('refreshToken');
+  if (!refreshToken || !API_V1_BASE) return null;
+
+  refreshInFlight = (async () => {
+    try {
+      const res = await fetch(`${API_V1_BASE}/auth/refresh`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refreshToken }),
+      });
+      if (!res.ok) {
+        localStorage.removeItem('accessToken');
+        localStorage.removeItem('refreshToken');
+        return null;
+      }
+      const envelope = await res.json().catch(() => ({}));
+      const payload = envelope?.data || envelope;
+      const newAccess = payload?.accessToken;
+      const newRefresh = payload?.refreshToken;
+      if (newAccess) localStorage.setItem('accessToken', newAccess);
+      if (newRefresh) localStorage.setItem('refreshToken', newRefresh);
+      return newAccess || null;
+    } catch {
+      return null;
+    } finally {
+      refreshInFlight = null;
+    }
+  })();
+
+  return refreshInFlight;
+}
+
+async function request(path, options = {}, _retried = false) {
+  const token = localStorage.getItem('accessToken');
   const isFormData = options.body instanceof FormData;
 
   const res = await fetch(`${API_V1_BASE}${path}`, {
@@ -25,6 +72,13 @@ async function request(path, options = {}) {
       ...options.headers,
     },
   });
+
+  if (res.status === 401 && !_retried && localStorage.getItem('refreshToken')) {
+    const freshToken = await refreshAccessToken();
+    if (freshToken) {
+      return request(path, options, true);
+    }
+  }
 
   const body = res.status === 204 ? null : await res.json().catch(() => ({}));
 
@@ -55,7 +109,7 @@ export function normalizeBooking(b) {
     id: b._id || b.id,
     date: b.slotDate ? String(b.slotDate).split('T')[0] : b.date || '',
     slot: b.slotWindow || b.slot || '',
-    zone: zoneObj?.name || b.zone || '',
+    zone: zoneObj?.zoneName || zoneObj?.name || b.zone || '',
     city: zoneObj?.city || b.city || '',
     partnerName: partnerObj?.name || b.partnerName || '',
     finalPayout: b.netAmount ?? b.finalPayout ?? 0,
@@ -64,7 +118,9 @@ export function normalizeBooking(b) {
     measuredWeight,
     categories:
       b.categories ||
-      items.map((i) => i.name || i.rateCardId?.name || i.category || 'Scrap Item'),
+      items.map(
+        (i) => i.itemName?.en || i.itemName || i.name || i.rateCardId?.itemName?.en || i.category || 'Scrap Item'
+      ),
   };
 }
 
@@ -84,9 +140,88 @@ export function isWithinTwoHourCutoff(dateStr, slotStr) {
   return slotStart.getTime() - Date.now() < 2 * 60 * 60 * 1000;
 }
 
+// --- Rate Card Helpers ---
+export function getRateCardDisplayName(item, lang = 'en') {
+  if (!item) return '';
+  if (typeof item.itemName === 'object' && item.itemName !== null) {
+    return item.itemName[lang] || item.itemName.en || '';
+  }
+  return item.itemName || item.name || '';
+}
+
+export function normalizeRateCard(doc) {
+  if (!doc) return null;
+  const itemName =
+    typeof doc.itemName === 'object' && doc.itemName !== null
+      ? {
+          en: doc.itemName.en || '',
+          as: doc.itemName.as || '',
+          hi: doc.itemName.hi || '',
+          bn: doc.itemName.bn || '',
+          bho: doc.itemName.bho || '',
+        }
+      : { en: doc.itemName || doc.name || '', as: '', hi: '', bn: '', bho: '' };
+
+  const fixedPrice = Number(doc.fixedPrice ?? doc.price ?? doc.pricePerUnit ?? 0);
+  const condition = doc.condition || 'standard';
+  const category = doc.category || 'Paper';
+  const isAvailable = doc.isAvailable !== undefined ? Boolean(doc.isAvailable) : !doc.outOfService;
+  const isAppliance =
+    condition === 'working' ||
+    condition === 'non-working' ||
+    category === 'Appliances/E-Waste';
+
+  return {
+    ...doc,
+    _id: doc._id || doc.id,
+    itemName,
+    name: itemName.en,
+    category,
+    unit: doc.unit || (isAppliance ? 'piece' : 'kg'),
+    condition,
+    fixedPrice,
+    price: fixedPrice,
+    isAvailable,
+    outOfService: !isAvailable,
+    isAppliance,
+  };
+}
+
+export function groupApplianceRateCards(items = []) {
+  const map = new Map();
+  items.forEach((raw) => {
+    const item = normalizeRateCard(raw);
+    if (!item) return;
+    const key = (item.itemName?.en || item._id).toLowerCase().trim();
+    if (!map.has(key)) {
+      map.set(key, {
+        key,
+        name: item.itemName.en,
+        itemName: item.itemName,
+        category: item.category,
+        unit: item.unit,
+        working: null,
+        nonWorking: null,
+      });
+    }
+    const group = map.get(key);
+    if (item.condition === 'non-working') {
+      group.nonWorking = item;
+    } else if (item.condition === 'working') {
+      group.working = item;
+    } else if (!group.working) {
+      group.working = item;
+    }
+  });
+  return Array.from(map.values());
+}
+
 // --- Zones, Availability & Pause Controls ---
 export async function fetchZones(city) {
-  if (!isLiveApi) return SERVICE_ZONES[city] || [];
+  if (!isLiveApi) {
+    if (!city) return [...(SERVICE_ZONES.Guwahati || []), ...(SERVICE_ZONES.Patna || [])];
+    return SERVICE_ZONES[city] || [];
+  }
   const qs = city ? `?city=${encodeURIComponent(city)}` : '';
   const res = await request(`/zones${qs}`);
   return res?.data?.zones || res?.data || [];
@@ -94,20 +229,35 @@ export async function fetchZones(city) {
 
 export async function lookupZoneByPincode(pincode) {
   if (!isLiveApi) {
-    const city = pincode.startsWith('8') ? 'Patna' : 'Guwahati';
-    const z = (SERVICE_ZONES[city] || [])[0];
-    return { _id: z?.name || 'mock-zone', name: z?.name, days: z?.days, city };
+    const allZones = [...(SERVICE_ZONES.Guwahati || []), ...(SERVICE_ZONES.Patna || [])];
+    const match = allZones.find((z) => z.pincodes.includes(pincode.trim()));
+    if (!match) {
+      const err = new Error('Sorry, this pincode is not serviceable yet');
+      err.response = { status: 404, data: { serviceable: false, zone: null } };
+      throw err;
+    }
+    return {
+      ...match,
+      name: match.zoneName,
+      serviceable: !match.isPaused,
+    };
   }
   const res = await request(`/zones/lookup?pincode=${encodeURIComponent(pincode)}`);
-  return res?.data?.zone || null;
+  const zone = res?.data?.zone || null;
+  const serviceable = res?.data?.serviceable ?? (zone ? !zone.isPaused : false);
+  if (!zone) return null;
+  return {
+    ...zone,
+    name: zone.zoneName,
+    serviceable,
+  };
 }
 
 export async function fetchZoneAvailability(zoneId, date) {
   if (!isLiveApi) {
     return [
-      { window: '10:00 AM - 1:00 PM', available: true },
-      { window: '1:00 PM - 4:00 PM', available: true },
-      { window: '4:00 PM - 7:00 PM', available: true },
+      { window: '10:00 AM - 1:00 PM', available: true, bookedCount: 2, maxCapacity: 10 },
+      { window: '2:00 PM - 5:00 PM', available: true, bookedCount: 1, maxCapacity: 10 },
     ];
   }
   const res = await request(
@@ -128,34 +278,59 @@ export async function pauseZone(zoneId, { isPaused, rescheduleToDate } = {}) {
   return res?.data?.zone || res?.data;
 }
 
-// --- Rate Cards ---
-export async function fetchRateCards(city) {
-  if (!isLiveApi) {
-    const cityData = SCRAP_RATES[city] || SCRAP_RATES.Guwahati;
-    return [
-      ...cityData.standard.map((item) => ({
-        _id: String(item.id),
-        name: item.name,
-        category: item.category,
-        price: item.price,
-        unit: item.unit || 'kg',
-        isAppliance: false,
-        outOfService: Boolean(item.outOfService),
-      })),
-      ...cityData.appliances.map((item) => ({
-        _id: String(item.id),
-        name: item.name,
-        category: 'Large Appliances',
-        price: item.workingPrice,
-        nonWorkingPrice: item.nonWorkingPrice,
-        unit: 'piece',
-        isAppliance: true,
-        outOfService: Boolean(item.outOfService),
-      })),
-    ];
+// --- Rate Cards (with Stale-While-Revalidate localStorage cache) ---
+const RATE_CACHE_PREFIX = 'kabaduncle_rates_';
+
+export function getFallbackRateCards(city) {
+  const rawList = city
+    ? SCRAP_RATES[city] || SCRAP_RATES.Guwahati
+    : [...(SCRAP_RATES.Guwahati || []), ...(SCRAP_RATES.Patna || [])];
+  return rawList.map(normalizeRateCard);
+}
+
+export function getCachedRateCards(city) {
+  if (!city) return null;
+  try {
+    const raw = localStorage.getItem(`${RATE_CACHE_PREFIX}${city}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    const items = Array.isArray(parsed) ? parsed : parsed?.items;
+    if (Array.isArray(items) && items.length > 0) {
+      return items.map(normalizeRateCard);
+    }
+  } catch {
+    // ignore storage/parse errors
   }
-  const res = await request(`/rate-cards?city=${encodeURIComponent(city)}`);
-  return res?.data?.rateCards || res?.data || [];
+  return null;
+}
+
+export function setCachedRateCards(city, items) {
+  if (!city || !Array.isArray(items) || items.length === 0) return;
+  try {
+    localStorage.setItem(
+      `${RATE_CACHE_PREFIX}${city}`,
+      JSON.stringify({ updatedAt: Date.now(), items })
+    );
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export async function fetchRateCards(city, { includeUnavailable = false } = {}) {
+  if (!isLiveApi) {
+    return getFallbackRateCards(city);
+  }
+  const params = new URLSearchParams();
+  if (city) params.set('city', city);
+  if (includeUnavailable) params.set('includeUnavailable', 'true');
+  const qs = params.toString();
+  const res = await request(`/rate-cards${qs ? `?${qs}` : ''}`);
+  const list = res?.data?.rateCards || res?.data || [];
+  const normalized = Array.isArray(list) ? list.map(normalizeRateCard) : [];
+  if (city && !includeUnavailable && normalized.length > 0) {
+    setCachedRateCards(city, normalized);
+  }
+  return normalized;
 }
 
 export async function createRateCard(fields) {
@@ -163,7 +338,7 @@ export async function createRateCard(fields) {
     method: 'POST',
     body: JSON.stringify(fields),
   });
-  return res?.data?.rateCard || res?.data;
+  return normalizeRateCard(res?.data?.rateCard || res?.data);
 }
 
 export async function updateRateCard(rateId, fields) {
@@ -171,7 +346,7 @@ export async function updateRateCard(rateId, fields) {
     method: 'PATCH',
     body: JSON.stringify(fields),
   });
-  return res?.data?.rateCard || res?.data;
+  return normalizeRateCard(res?.data?.rateCard || res?.data);
 }
 
 // --- Customer Bookings & Summary (Day 8) ---

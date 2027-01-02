@@ -1,36 +1,83 @@
 @import "tailwindcss";
 
 @theme {
-  /* Brand Colors (Eco-Green for Scrap/Recycling Trust) */
+  /* Brand Colors — High-Trust Eco-Fintech Emerald */
   --color-brand-50: #ecfdf5;
   --color-brand-100: #d1fae5;
+  --color-brand-200: #a7f3d0;
   --color-brand-500: #10b981;
   --color-brand-600: #059669;
   --color-brand-700: #047857;
+  --color-brand-800: #065f46;
+  --color-brand-900: #064e3b;
 
   /* Neutral Surfaces & Text */
   --color-surface: #ffffff;
   --color-surface-muted: #f8fafc;
+  --color-surface-elevated: #f1f5f9;
   --color-border-subtle: #e2e8f0;
+  --color-border-strong: #cbd5e1;
   --color-ink: #0f172a;
-  --color-ink-muted: #475569;
+  --color-ink-secondary: #334155;
+  --color-ink-muted: #64748b;
 
-  /* Semantic Status Colors (Booking States & Alerts) */
-  --color-status-pending: #f59e0b;
+  /* Semantic Status Colors */
+  --color-status-pending: #d97706;
   --color-status-confirmed: #2563eb;
   --color-status-completed: #16a34a;
   --color-status-cancelled: #dc2626;
 
   /* Typography & Radii */
-  --font-sans: "Inter", system-ui, -apple-system, sans-serif;
-  --radius-card: 0.75rem;
-  --radius-btn: 0.5rem;
+  --font-sans: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --radius-card: 1rem;
+  --radius-btn: 0.625rem;
 }
 
-/* Base mobile-first defaults */
+html {
+  scroll-behavior: smooth;
+}
+
 body {
   background-color: var(--color-surface-muted);
   color: var(--color-ink);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Subtle horizontal marquee for hero trust strip */
+@keyframes ku-marquee {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.ku-marquee-track {
+  display: flex;
+  width: max-content;
+  animation: ku-marquee 26s linear infinite;
+}
+
+.ku-marquee-track:hover {
+  animation-play-state: paused;
+}
+
+/* Subtle grid texture for eco-fintech hero backdrops */
+.ku-hero-grid {
+  background-image:
+    linear-gradient(to right, rgba(5, 150, 105, 0.06) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(5, 150, 105, 0.06) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+
+/* Hide scrollbars cleanly on horizontal pill lists */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }

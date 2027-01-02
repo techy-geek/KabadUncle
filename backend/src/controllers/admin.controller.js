@@ -25,16 +25,16 @@ export const listAllBookings = asyncHandler(async (req, res) => {
 export const verifyBookingCall = asyncHandler(async (req, res) => {
   const { bookingId } = req.params;
   const outcome = req.body.outcome || 'Confirmed';
-  const allowedOutcomes = ['Confirmed', 'Reschedule', 'Required', 'Cancelled'];
+  const allowedOutcomes = ['Confirmed', 'Reschedule Required', 'Cancelled'];
   if (!allowedOutcomes.includes(outcome)) throw new ApiError(400, 'Invalid outcome');
 
   const booking = await Booking.findById(bookingId);
-  if (!booking) throw new ApiError('Booking not found');
+  if (!booking) throw new ApiError(404, 'Booking not found');
   if (!['Pending Verification', 'Reschedule Required'].includes(booking.status)) {
     throw new ApiError(400, `Cannot verify booking in ${booking.status} state`);
   }
   booking.phoneVerifiedAt = new Date();
-  booking.verifiedByAdminId = req.user.id;
+  booking.verifiedByAdminId = req.user._id;
   booking.status = outcome;
   await booking.save();
   res.status(200).json(new ApiResponse(200, booking, `Phone call verification ${outcome} successfully`))
@@ -50,7 +50,7 @@ export const assignPartner = asyncHandler(async(req,res)=>{
 
   const booking = await Booking.findById(bookingId);
   if(!booking) throw new ApiError(404,'Booking not found');
-  if(!['Confirmed','Reschedule'].includes(booking.status)) throw new ApiError(400,'Booking cannot be assigned');
+  if(!['Confirmed','Reschedule Required'].includes(booking.status)) throw new ApiError(400,'Booking cannot be assigned');
   booking.partnerId = partner._id;
   booking.status = 'Assigned';
   await booking.save();

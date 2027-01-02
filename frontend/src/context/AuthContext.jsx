@@ -2,8 +2,6 @@ import { createContext, useContext, useEffect, useState } from 'react';
 import {
   onAuthStateChanged,
   signInWithPopup,
-  RecaptchaVerifier,
-  signInWithPhoneNumber,
   signOut,
 } from 'firebase/auth';
 import { auth, googleProvider } from '../lib/firebase';
@@ -128,30 +126,6 @@ export function AuthProvider({ children }) {
 
   const clearAuthError = () => setAuthError('');
 
-  const sendOtp = async (phone10Digits) => {
-    setAuthError('');
-    if (!window.recaptchaVerifier) {
-      window.recaptchaVerifier = new RecaptchaVerifier(auth, 'recaptcha-container', {
-        size: 'invisible',
-      });
-    }
-    const confirmationResult = await signInWithPhoneNumber(
-      auth,
-      `+91${phone10Digits}`,
-      window.recaptchaVerifier
-    );
-    window.confirmationResult = confirmationResult;
-  };
-
-  const verifyOtp = async (otpCode) => {
-    setAuthError('');
-    if (!window.confirmationResult) {
-      throw new Error('Please request an OTP first.');
-    }
-    const result = await window.confirmationResult.confirm(otpCode);
-    return result.user;
-  };
-
   const signInWithGoogle = async () => {
     setAuthError('');
     const result = await signInWithPopup(auth, googleProvider);
@@ -173,8 +147,6 @@ export function AuthProvider({ children }) {
         loading,
         authError,
         clearAuthError,
-        sendOtp,
-        verifyOtp,
         signInWithGoogle,
         logout,
       }}

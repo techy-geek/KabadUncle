@@ -11,9 +11,18 @@ import { API_V1_BASE } from '../lib/api';
 
 const AuthContext = createContext(null);
 
+function formatAuthError(err) {
+  const msg = String(err?.message || '');
+  if (/block/i.test(msg)) {
+    return 'Your account has been blocked. Please contact KabadUncle support.';
+  }
+  return msg || 'Unable to verify your session with KabadUncle servers. Please try again.';
+}
+
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [authError, setAuthError] = useState('');
 
   useEffect(() => {
     let active = true;
@@ -21,6 +30,7 @@ export function AuthProvider({ children }) {
     const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
       if (!firebaseUser) {
         localStorage.removeItem('accessToken');
+        localStorage.removeItem('refreshToken');
         if (active) {
           setUser(null);
           setLoading(false);
@@ -28,24 +38,25 @@ export function AuthProvider({ children }) {
         return;
       }
 
-      const fallbackUser = {
-        id: firebaseUser.uid,
-        uid: firebaseUser.uid,
-        name: firebaseUser.displayName || 'User',
-        email: firebaseUser.email,
-        phone: firebaseUser.phoneNumber || '',
-        role: 'customer',
-      };
-
+      // Local-only dev fallback when VITE_API_BASE_URL is intentionally unset
       if (!API_V1_BASE) {
         if (active) {
-          setUser(fallbackUser);
+          setAuthError('');
+          setUser({
+            id: firebaseUser.uid,
+            uid: firebaseUser.uid,
+            name: firebaseUser.displayName || 'User',
+            email: firebaseUser.email,
+            phone: firebaseUser.phoneNumber || '',
+            role: 'customer',
+          });
           setLoading(false);
         }
         return;
       }
 
       try {
+        setAuthError('');
         const idToken = await firebaseUser.getIdToken();
         const preferredLanguage = localStorage.getItem('preferredLanguage') || 'en';
 
@@ -61,13 +72,23 @@ export function AuthProvider({ children }) {
 
         const envelope = await res.json().catch(() => ({}));
         if (!res.ok) {
-          throw new Error(envelope?.message || `Auth failed (${res.status})`);
+          const message =
+            res.status === 403
+              ? envelope?.message || 'Your account has been blocked.'
+              : envelope?.message || `Sign-in failed (${res.status}).`;
+          throw new Error(message);
         }
 
         const payload = envelope?.data || envelope;
         const accessToken = payload?.accessToken;
-        if (accessToken) {
-          localStorage.setItem('accessToken', accessToken);
+        const refreshToken = payload?.refreshToken;
+        if (!accessToken) {
+          throw new Error('Authentication server did not return an access token.');
+        }
+
+        localStorage.setItem('accessToken', accessToken);
+        if (refreshToken) {
+          localStorage.setItem('refreshToken', refreshToken);
         }
 
         const dbUser = payload?.user || payload;
@@ -83,10 +104,17 @@ export function AuthProvider({ children }) {
             preferredLanguage: dbUser?.preferredLanguage || preferredLanguage,
             role: rawRole === 'user' ? 'customer' : rawRole,
           });
+          setAuthError('');
         }
       } catch (err) {
         console.error('Backend firebase-login failed:', err);
-        if (active) setUser(fallbackUser);
+        localStorage.removeItem('accessToken');
+        localStorage.removeItem('refreshToken');
+        if (active) {
+          setUser(null);
+          setAuthError(formatAuthError(err));
+        }
+        await signOut(auth).catch(() => {});
       } finally {
         if (active) setLoading(false);
       }
@@ -98,7 +126,10 @@ export function AuthProvider({ children }) {
     };
   }, []);
 
+  const clearAuthError = () => setAuthError('');
+
   const sendOtp = async (phone10Digits) => {
+    setAuthError('');
     if (!window.recaptchaVerifier) {
       window.recaptchaVerifier = new RecaptchaVerifier(auth, 'recaptcha-container', {
         size: 'invisible',
@@ -113,6 +144,7 @@ export function AuthProvider({ children }) {
   };
 
   const verifyOtp = async (otpCode) => {
+    setAuthError('');
     if (!window.confirmationResult) {
       throw new Error('Please request an OTP first.');
     }
@@ -121,19 +153,31 @@ export function AuthProvider({ children }) {
   };
 
   const signInWithGoogle = async () => {
+    setAuthError('');
     const result = await signInWithPopup(auth, googleProvider);
     return result.user;
   };
 
   const logout = async () => {
-    await signOut(auth);
+    await signOut(auth).catch(() => {});
     localStorage.removeItem('accessToken');
+    localStorage.removeItem('refreshToken');
+    setAuthError('');
     setUser(null);
   };
 
   return (
     <AuthContext.Provider
-      value={{ user, loading, sendOtp, verifyOtp, signInWithGoogle, logout }}
+      value={{
+        user,
+        loading,
+        authError,
+        clearAuthError,
+        sendOtp,
+        verifyOtp,
+        signInWithGoogle,
+        logout,
+      }}
     >
       {children}
     </AuthContext.Provider>

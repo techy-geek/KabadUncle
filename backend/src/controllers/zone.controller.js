@@ -51,7 +51,7 @@ export const getZoneAvailability = asyncHandler(async (req, res) => {
   if (Number.isNaN(parsedDate.getTime())) {
     throw new ApiError(400, 'Invalid data format, Use YYYY-MM-DD');
   }
-  const dayName = WEEKDAYS[parsedDate.getDay()];
+  const dayName = WEEKDAYS[parsedDate.getUTCDay()];
   const isOperatingDay = zone.activeDays.includes(dayName);
   const startOfDay = new Date(parsedDate);
   startOfDay.setUTCHours(0, 0, 0, 0);
@@ -68,7 +68,7 @@ export const getZoneAvailability = asyncHandler(async (req, res) => {
     }
 
   },
-{ $group: { _id: '$timeSlot', bookedCount: { $sum: 1 } } },
+{ $group: { _id: '$slotWindow', bookedCount: { $sum: 1 } } },
   ]);
 
   const countMap = Object.fromEntries(counts.map((c)=>[c._id,c.bookedCount]));

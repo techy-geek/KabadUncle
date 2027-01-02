@@ -68,45 +68,45 @@ export default function AdminAnalyticsTab() {
   );
   const maxZoneCount = Math.max(
     1,
-    ...zoneList.map((z) => Number(z.count ?? z.bookings ?? z.pickups ?? z.value ?? 0))
+    ...zoneList.map((z) => Number(z.totalBookings ?? z.count ?? z.bookings ?? z.pickups ?? z.value ?? 0))
   );
 
   return (
     <div className="space-y-6">
       {/* Top KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-surface border border-border-subtle rounded-card p-4 shadow-xs">
-          <p className="text-xs text-ink-muted flex items-center gap-1">
+        <div className="bg-surface border border-border-subtle rounded-2xl p-5 shadow-xs">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-ink-muted flex items-center gap-1">
             <Scale className="w-3.5 h-3.5 text-brand-600" /> Total Scrap Collected
           </p>
-          <p className="mt-1 text-2xl font-bold text-ink">
+          <p className="mt-1.5 text-2xl font-extrabold text-ink tabular-nums">
             {Number(data?.totalKgCollected || 0).toFixed(1)} kg
           </p>
         </div>
 
-        <div className="bg-surface border border-border-subtle rounded-card p-4 shadow-xs">
-          <p className="text-xs text-ink-muted flex items-center gap-1">
+        <div className="bg-surface border border-border-subtle rounded-2xl p-5 shadow-xs">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-ink-muted flex items-center gap-1">
             <IndianRupee className="w-3.5 h-3.5 text-brand-600" /> Gross Value
           </p>
-          <p className="mt-1 text-2xl font-bold text-ink">
-            ₹{Number(fin.totalGross ?? fin.grossAmount ?? 0)}
+          <p className="mt-1.5 text-2xl font-extrabold text-ink tabular-nums">
+            ₹{Number(fin.totalGrossPayout ?? fin.totalGross ?? fin.grossAmount ?? 0)}
           </p>
         </div>
 
-        <div className="bg-surface border border-border-subtle rounded-card p-4 shadow-xs">
-          <p className="text-xs text-ink-muted flex items-center gap-1">
+        <div className="bg-surface border border-border-subtle rounded-2xl p-5 shadow-xs">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-ink-muted flex items-center gap-1">
             <IndianRupee className="w-3.5 h-3.5 text-brand-600" /> Net Payouts
           </p>
-          <p className="mt-1 text-2xl font-bold text-brand-700">
+          <p className="mt-1.5 text-2xl font-extrabold text-brand-700 tabular-nums">
             ₹{Number(fin.totalNet ?? fin.netPayout ?? fin.totalNetPayout ?? fin.netAmount ?? 0)}
           </p>
         </div>
 
-        <div className="bg-surface border border-border-subtle rounded-card p-4 shadow-xs">
-          <p className="text-xs text-ink-muted flex items-center gap-1">
+        <div className="bg-surface border border-border-subtle rounded-2xl p-5 shadow-xs">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-ink-muted flex items-center gap-1">
             <BarChart3 className="w-3.5 h-3.5 text-brand-600" /> Fees / Deductions
           </p>
-          <p className="mt-1 text-2xl font-bold text-amber-700">
+          <p className="mt-1.5 text-2xl font-extrabold text-amber-700 tabular-nums">
             ₹
             {Number(
               (fin.totalDoorstepFees ?? fin.doorstepFees ?? 0) +
@@ -183,7 +183,7 @@ export default function AdminAnalyticsTab() {
             <div className="space-y-3">
               {zoneList.map((z, idx) => {
                 const name = z.zoneName || z.name || z._id || z.key || `Zone ${idx + 1}`;
-                const count = Number(z.count ?? z.bookings ?? z.pickups ?? z.value ?? 0);
+                const count = Number(z.totalBookings ?? z.count ?? z.bookings ?? z.pickups ?? z.value ?? 0);
                 const pct = Math.min(100, Math.round((count / maxZoneCount) * 100));
                 return (
                   <div key={name} className="space-y-1">
@@ -227,7 +227,7 @@ export default function AdminAnalyticsTab() {
                   <tr key={row.date || row._id || idx}>
                     <td className="py-2 pr-4 font-medium text-ink">{row.date || row._id}</td>
                     <td className="py-2 pr-4 text-ink">
-                      {row.count ?? row.pickups ?? row.bookings ?? 0}
+                      {row.totalPickups ?? row.count ?? row.pickups ?? row.bookings ?? 0}
                     </td>
                     <td className="py-2 text-ink-muted">
                       {row.totalKg !== undefined ? `${Number(row.totalKg).toFixed(1)} kg` : '—'}

@@ -249,12 +249,22 @@ export default function PartnerDashboard() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-ink">Partner Pickup Queue</h1>
-        <p className="text-sm text-ink-muted">
-          Enter measured weights, upload mandatory scale proof (and deduction photos if applicable),
-          and settle with the customer.
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+        <div>
+          <p className="text-xs font-bold uppercase tracking-wider text-brand-600">
+            Field Operations
+          </p>
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-ink tracking-tight mt-0.5">
+            Partner Pickup Queue
+          </h1>
+          <p className="text-sm text-ink-muted mt-0.5">
+            Enter measured weights, upload mandatory scale proof (and deduction photos if
+            applicable), and settle transparently.
+          </p>
+        </div>
+        <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-amber-50 border border-amber-200 text-[11px] font-semibold text-amber-800 self-start sm:self-auto">
+          Doorstep Fee: ₹50 below ₹150 order value
+        </span>
       </div>
 
       {feedback && (
@@ -280,13 +290,21 @@ export default function PartnerDashboard() {
       )}
 
       <div className="grid grid-cols-2 gap-4">
-        <div className="bg-surface border border-border-subtle rounded-card p-4 shadow-xs">
-          <p className="text-xs text-ink-muted">Assigned Pickups</p>
-          <p className="mt-1 text-2xl font-bold text-brand-600">{activeJobs.length}</p>
+        <div className="bg-surface border border-border-subtle rounded-2xl p-5 shadow-xs">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
+            Assigned Pickups
+          </p>
+          <p className="mt-1.5 text-3xl font-extrabold text-brand-600 tabular-nums">
+            {activeJobs.length}
+          </p>
         </div>
-        <div className="bg-surface border border-border-subtle rounded-card p-4 shadow-xs">
-          <p className="text-xs text-ink-muted">Picked Up / Completed</p>
-          <p className="mt-1 text-2xl font-bold text-ink">{submittedJobs.length}</p>
+        <div className="bg-surface border border-border-subtle rounded-2xl p-5 shadow-xs">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
+            Picked Up / Completed
+          </p>
+          <p className="mt-1.5 text-3xl font-extrabold text-ink tabular-nums">
+            {submittedJobs.length}
+          </p>
         </div>
       </div>
 
@@ -317,7 +335,7 @@ export default function PartnerDashboard() {
             return (
               <div
                 key={job.id}
-                className="bg-surface border border-border-subtle rounded-card p-5 shadow-xs space-y-4"
+                className="bg-surface border border-border-subtle rounded-2xl p-5 sm:p-6 shadow-xs space-y-4 hover:border-brand-200 transition-colors"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="space-y-1">
@@ -361,7 +379,13 @@ export default function PartnerDashboard() {
                     estItems.map((item, idx) => {
                       const rcObj = typeof item.rateCardId === 'object' ? item.rateCardId : null;
                       const rcId = rcObj?._id || item.rateCardId || String(idx);
-                      const label = rcObj?.name || item.name || `Item #${idx + 1}`;
+                      const label =
+                        rcObj?.itemName?.en ||
+                        rcObj?.name ||
+                        item.itemName?.en ||
+                        item.itemName ||
+                        item.name ||
+                        `Item #${idx + 1}`;
                       const unit = rcObj?.unit || item.unit || 'kg';
                       const entry = form.items?.[rcId] || {
                         quantity: '',
